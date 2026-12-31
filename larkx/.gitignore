@@ -1,0 +1,8 @@
+.runtime/
+__pycache__/
+*.pyc
+.env
+node_modules/
+state/
+credentials.json
+.DS_Store

@@ -1,0 +1,9 @@
+{
+  "name": "ovsa-connector-larkmeet",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test" },
+  "license": "AGPL-3.0-only"
+}

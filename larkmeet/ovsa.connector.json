@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "larkmeet",
+  "runtime": "node",
+  "entry": "connector.mjs",
+  "prompt": "prompt.md",
+  "requires": [
+    "lark"
+  ],
+  "notice": "飞书机器人入会后接入实时音频，会议混音与播报文本会交给火山语音服务，可能计费。会议发言全场可听。请先确认应用和会议授权。",
+  "env": {
+    "LARKMEET_APP_ID": {
+      "label": "飞书自建应用 ID",
+      "required": true
+    },
+    "LARKMEET_APP_SECRET": {
+      "label": "飞书应用密钥",
+      "required": true,
+      "secret": true
+    },
+    "LARKMEET_OWNER_OPEN_ID": {
+      "label": "本应用下的本人 open_id",
+      "required": true
+    },
+    "OV_SUPERAGENT_VOLC_SPEECH_API_KEY": {
+      "label": "火山语音 API Key",
+      "required": true,
+      "secret": true
+    },
+    "LARKMEET_NAME": {
+      "label": "会议中称呼",
+      "default": "Nova"
+    },
+    "LARKMEET_SPEAKER": {
+      "label": "音色 ID"
+    },
+    "LARKMEET_ALIASES": {
+      "label": "别名，用逗号分隔"
+    },
+    "LARKMEET_HOTWORDS": {
+      "label": "热词，用逗号分隔"
+    },
+    "LARKMEET_PREFETCH": {
+      "label": "启动时预合成开场语，可能计费",
+      "default": "0"
+    }
+  }
+}
