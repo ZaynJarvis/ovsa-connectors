@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0
 
 // Short openers, said at once while the first sentence of a reply is still
 // being synthesized. The agent writes one where it fits, words and tone. One

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0
 import { createInterface } from 'node:readline';
 import { fromEnv } from './src/feishu.mjs';
 import { LarkMeetingClient } from './src/meeting.mjs';

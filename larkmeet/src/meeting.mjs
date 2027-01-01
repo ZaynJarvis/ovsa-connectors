@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0
 
 // A Feishu/Lark meeting as a chat: what people say arrives as messages, and a
 // message sent to it is spoken. The bot joins when the agent accepts an

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0
 // Adapted from #9953 for the independent connector on 2026-12-31.
 import assert from 'node:assert/strict';
 import test from 'node:test';
