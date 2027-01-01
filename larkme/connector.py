@@ -13,10 +13,10 @@ import threading
 import time
 from pathlib import Path
 
-NAME = "larkx"
-PREFIX = os.environ.get("LARKX_PREFIX", "/agent").strip()
+NAME = "larkme"
+PREFIX = os.environ.get("LARKME_PREFIX", "/agent").strip()
 if not PREFIX or len(PREFIX.split()) != 1:
-    raise ValueError("invalid LARKX_PREFIX")
+    raise ValueError("invalid LARKME_PREFIX")
 MAX_CHARS = 4000
 OUT, OUT_LOCK = sys.stdout, threading.Lock()
 
@@ -242,7 +242,7 @@ class Connector:
                        "detail": {"error": "Feishu signed this session out; run the login command again"}})
                 os._exit(1)
             except Exception as error:
-                print(f"larkx connection lost: {type(error).__name__}", file=sys.stderr)
+                print(f"larkme connection lost: {type(error).__name__}", file=sys.stderr)
             wait = 1 if time.time() - began > 60 else min(wait * 2, 60)
             time.sleep(wait)
 
@@ -287,7 +287,7 @@ def serve(state):
                 raise ValueError("unknown operation")
             reply = {"ok": True, "result": result}
         except Exception as error:
-            reply = {"ok": False, "error": ("larkx not ready: run setup or sign in again" if operation == "check" else f"{operation} failed ({type(error).__name__})")}
+            reply = {"ok": False, "error": ("larkme not ready: run setup or sign in again" if operation == "check" else f"{operation} failed ({type(error).__name__})")}
         write({"type": "RESULT", "request_id": request["id"], **reply})
         if operation == "stop":
             return

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "id": "larkx",
+  "id": "larkme",
   "runtime": "python3",
   "entry": "connector.py",
   "setup": "setup.py",
   "prompt": "prompt.md",
   "notice": "非官方飞书网页会话，扫码后能以本人身份读写。仅处理本人在原会话的点名或指定前缀，回复直接以本人名义发出。安装会下载指定版本的 LarkAgentX 及其 Python 依赖。",
   "env": {
-    "LARKX_PREFIX": {
+    "LARKME_PREFIX": {
       "label": "飞书文字唤醒前缀",
       "default": "/agent"
     }
