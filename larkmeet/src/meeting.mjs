@@ -79,6 +79,7 @@ class Call {
       // Counted while they are still speaking; the message does not wait for it.
       onVoice: () => void this.count(),
       onText: (text) => this.heard(text),
+      isCalled: (text) => client.isCalled(text),
     });
   }
 

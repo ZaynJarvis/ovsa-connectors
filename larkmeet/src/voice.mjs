@@ -17,12 +17,14 @@ const FRAME_BYTES = FRAME_MS * 48;
 const LATE_MS = 200;
 const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
-const BARGE_CHARS = 4; // "嗯" and "对" are listening noises
+const NOISE_CHARS = 4; // "嗯" and "对" are listening noises
 const CHARS_PER_SECOND = 5; // until the word times are there
 const FILL_WITHIN_MS = 15_000; // later than this, nobody is waiting for the reply
 const FILL_CHARS = 5; // a reply shorter than this goes without a filler
 const HEARD_MS = 3_000; // cut off sooner than this, a reply counts as not said at all
-const STOP = /^(停|别说了|不用说了|打住|等一下|等等|好了|stop)/i;
+// Alone, or opening what they say instead. A lone "停" may still become "停车".
+const STOP = /^(你?先?(停一下|停下|停停|别说了|不用说了|打住|等一下|等等)|stop\b)/i;
+const STOP_ALONE = /^(停|好了|行了)$/;
 
 export const notSent = (message) => Object.assign(new Error(`Not said: ${message}`), { code: 'not_sent' });
 const bare = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
@@ -92,10 +94,11 @@ async function* frames(pieces) {
 
 export class MeetingVoice {
   // play(pcm) and clear() reach the meeting; onText(text) gets each message
-  // people said, onVoice() the first sound of one.
-  constructor({ speech, play, clear, onText, onVoice = () => {}, logger, fillers = null,
+  // people said, onVoice() the first sound of one. isCalled(text) tells whether
+  // the bot's name is in it.
+  constructor({ speech, play, clear, onText, onVoice = () => {}, isCalled = () => false, logger, fillers = null,
     recognizer = (options) => new Recognizer(options), synthesizer = synthesize }) {
-    Object.assign(this, { speech, play, clear, onText, onVoice, logger, synthesizer, fillers });
+    Object.assign(this, { speech, play, clear, onText, onVoice, isCalled, logger, synthesizer, fillers });
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
     this.sessions = new Map(); // speaker => what it has said here, for synthesis to go on from
     this.odd = Buffer.alloc(0);
@@ -103,7 +106,7 @@ export class MeetingVoice {
     this.messages = 0; // handed to the agent so far
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
-    this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames, total }
+    this.speaking = null; // what is being said: { control, audible, heard, sentences, timed, index, frames, total }
     this.said = [];
     this.saidAt = -Infinity;
     this.cut = ''; // where our speech broke off, for the next message
@@ -145,15 +148,18 @@ export class MeetingVoice {
   onSpeech(kind, text) {
     if (!text || this.isEcho(text)) return;
     this.lastVoice = Date.now();
-    const barging = bare(text).length >= BARGE_CHARS || STOP.test(text);
+    // Only a word to stop or our name cuts us off here: a television and people
+    // talking to each other are recognized as words too. The rest goes to the
+    // agent while we speak on, and its answer cuts us off (see say).
+    const stop = STOP.test(text) || this.isCalled(text) || (kind === 'final' && STOP_ALONE.test(bare(text)));
     if (kind === 'partial') {
       if (!this.partial) this.onVoice();
       this.partial = true;
-      if (barging) this.interrupt();
+      if (stop) this.interrupt();
     } else {
       this.partial = false;
-      if (this.talking && !barging) return;
-      this.interrupt();
+      if (this.talking && !stop && bare(text).length < NOISE_CHARS) return;
+      if (stop) this.interrupt();
       this.lines.push(text);
     }
     if (this.lines.length) this.assemble();
@@ -162,7 +168,12 @@ export class MeetingVoice {
   assemble() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      const text = [...this.lines, ...(this.cut ? [this.cut] : [])].join('\n');
+      const notes = this.cut ? [this.cut] : [];
+      if (this.talking) {
+        this.speaking.heard = true;
+        notes.push(`（这是你说话时听到的，你还在说：“${this.speaking.sentences.join('')}”）`);
+      }
+      const text = [...this.lines, ...notes].join('\n');
       this.lines = [];
       this.cut = '';
       this.messages += 1;
@@ -191,6 +202,8 @@ export class MeetingVoice {
   // Resolves once the text is audible; rejects when nobody got to hear it.
   // `speaker` is a voice for this text alone, `filler` its opener: { text, tone }.
   say(text, withinMs, speaker = this.speech.speaker, filler = undefined) {
+    // The agent has words heard during this speech and answers: they were meant for it.
+    if (this.talking && this.speaking.heard) this.interrupt();
     const audible = Promise.withResolvers();
     const turn = { expired: false, messages: this.messages };
     const timer = setTimeout(() => {
@@ -247,7 +260,7 @@ export class MeetingVoice {
     const { signal } = control;
     turn.synthesis = control;
     const timed = sentences.map(() => []);
-    this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0, total: 0 };
+    this.speaking = { control, audible: false, heard: false, sentences, timed, index: 0, frames: 0, total: 0 };
     if (!this.sessions.has(speaker)) this.sessions.set(speaker, randomUUID());
     const session = this.sessions.get(speaker);
     const clips = [];
@@ -284,8 +297,9 @@ export class MeetingVoice {
         let fresh = true;
         for await (const frame of frames(pieces)) {
           if (!begun) {
-            // Somebody may have started to talk while this was synthesized.
-            if (!await this.gap(turn)) return;
+            // Somebody may have started to talk while this was synthesized. After
+            // a filler we are already speaking, and go on.
+            if (!filler && !await this.gap(turn)) return;
             if (signal.aborted) return started();
             begun = true;
             if (!filler) this.said = [];
