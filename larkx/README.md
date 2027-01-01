@@ -4,7 +4,7 @@ OVSA 的附加飞书渠道。以本人身份在原会话回复。只响应本人
 
 ## 安装
 
-需要 Git、Python 3.11+ 和 pip。本目录的入口清单为 [ovsa.connector.json](ovsa.connector.json)。用参考安装器选取本仓库时指定 `--dir larkx`，分支或完整提交用 `--ref` 指定。也可切换到本目录手动安装。给每个实例单独指定一个私有状态目录，放在代码目录外。
+需要 Git、Python 3.11+ 和 pip。本目录的入口清单为 [ovsa.connector.json](ovsa.connector.json)。用 `ovsa setup --connector https://github.com/ZaynJarvis/ovsa-connectors --dir larkx` 安装，分支或完整提交用 `--ref` 指定，再运行一次就是更新。也可切换到本目录手动安装。给每个实例单独指定一个私有状态目录，放在代码目录外。
 
 ```sh
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/ovsa/demo/larkx"
