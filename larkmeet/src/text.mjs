@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: MIT
 
 // How much of `heard` is in `said`, counting shared runs of two or more
 // characters: single ones match between any two Chinese sentences.

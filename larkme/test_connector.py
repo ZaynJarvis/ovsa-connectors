@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: MIT
 """Offline connector tests with a fake client and minimal message types."""
 import asyncio
 import io

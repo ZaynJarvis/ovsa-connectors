@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: MIT
 """login.py STATE_DIR: sign in by QR code. SuperAgent shows the code."""
 import json
 import os

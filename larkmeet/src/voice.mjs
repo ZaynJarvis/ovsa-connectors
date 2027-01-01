@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: MIT
 
 // The ears and the mouth of one meeting, and no mind: what people say goes out
 // as text once they pause, and what the agent sends is spoken word for word.

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: MIT
 
 // Volcengine speech over its public APIs, one key for both: streaming ASR 2.0
 // (https://www.volcengine.com/docs/6561/1354869) and speech

@@ -24,4 +24,4 @@ SuperAgent 启动 `connector.py <状态目录>`。标准输入输出只传协议
 
 ## 来源
 
-改编自 [OpenViking #10159](https://github.com/volcengine/OpenViking/pull/10159) 的 [b418fcf9](https://github.com/ZaynJarvis/OpenViking/tree/b418fcf93865aec91a40488a1337023b3a1eb831/superagent/examples/larkx-connector)，2026-12-31 拆出安装入口、版本独立依赖、暂停与恢复、脱敏报错。保留 AGPL-3.0 许可和原版权标识。
+改编自 [OpenViking #10159](https://github.com/volcengine/OpenViking/pull/10159) 的 [b418fcf9](https://github.com/ZaynJarvis/OpenViking/tree/b418fcf93865aec91a40488a1337023b3a1eb831/superagent/examples/larkx-connector)，2026-12-31 拆出安装入口、版本独立依赖、暂停与恢复、脱敏报错。以 MIT 许可发布，不含 LarkAgentX：它由安装脚本从上游下载，上游现行许可 PolyForm Noncommercial 1.0.0 仅限非商用，固定的这一提交未附许可文件。

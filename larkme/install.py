@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: MIT
 """Install LarkAgentX and its dependencies next to this program."""
 from pathlib import Path
 import subprocess

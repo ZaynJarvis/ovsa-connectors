@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: MIT
 """External connector that answers in Feishu as the signed-in person, through LarkAgentX.
 
 connector.py STATE_DIR speaks connector protocol 0.1 on stdio (started by the daemon).

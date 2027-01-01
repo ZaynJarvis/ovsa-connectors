@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: MIT
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 

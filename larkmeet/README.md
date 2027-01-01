@@ -35,4 +35,4 @@ OV_SUPERAGENT_VOLC_SPEECH_API_KEY=
 
 `node --test` 离线验证音频、ASR/TTS、插话、主动发言、参会者变化和多会议。实际应用授权、实时入会、计费及可听效果仍需授权会议验收。参考 [飞书会议集成指南](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/vc-v1) 与 [活跃会议查询](https://github.com/larksuite/cli/blob/main/shortcuts/vc/vc_meeting_list_active.go)。
 
-本目录基于 [OpenViking #9953](https://github.com/volcengine/OpenViking/pull/9953) 的 [c6c57387](https://github.com/ZaynJarvis/OpenViking/tree/c6c573871990d6143df30e854931c638d5c5ebc7/superagent/packages/daemon/src/lark-meeting)。2026-12-31 改为独立 stdio 入口、专用 ENV 与机器人会议 API，调整首帧确认、播报偏好及相应测试。保留 AGPL-3.0 许可和原版权标识。
+本目录基于 [OpenViking #9953](https://github.com/volcengine/OpenViking/pull/9953) 的 [c6c57387](https://github.com/ZaynJarvis/OpenViking/tree/c6c573871990d6143df30e854931c638d5c5ebc7/superagent/packages/daemon/src/lark-meeting)。2026-12-31 改为独立 stdio 入口、专用 ENV 与机器人会议 API，调整首帧确认、播报偏好及相应测试。以 MIT 许可发布。

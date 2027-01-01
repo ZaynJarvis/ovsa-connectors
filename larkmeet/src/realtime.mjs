@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: MIT
 
 // The audio of one Feishu/Lark meeting, in and out: a WebSocket of binary
 // frames, each a protobuf envelope around one ClientEvent or ServerEvent. Audio
