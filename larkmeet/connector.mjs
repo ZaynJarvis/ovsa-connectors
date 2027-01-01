@@ -6,8 +6,8 @@ import { LarkMeetingClient } from './src/meeting.mjs';
 const operations = ['message.send', 'message.reply'];
 const manifest = {
   protocol_version: '0.2', name: 'larkmeet', version: '0.3.0', capabilities: ['events', 'actions'],
-  // `voice`: a message may name its voice and opener. Interim messages would only talk over people.
-  actions: { 'message.send': { content: ['markdown'], interim: false, voice: true }, 'message.reply': { content: ['markdown'], interim: false } },
+  // Interim messages would only talk over people.
+  actions: Object.fromEntries(operations.map(name => [name, { content: ['markdown'], interim: false }])),
   queries: [], auth_schema: {}, config_schema: {},
   operation_timeouts_ms: Object.fromEntries(operations.map(name => [name, 45000])),
 };

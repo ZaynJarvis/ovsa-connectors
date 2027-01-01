@@ -59,6 +59,16 @@ export class Room {
   get private() { return this.known && this.ownerOnly && Date.now() - this.companyAt >= ALONE_MS; }
 }
 
+// What a message says about how it is spoken stands in brackets before its words,
+// so that it needs nothing from the Core: [voice: id] [opener: words | tone]
+export function directions(message) {
+  const found = {};
+  let text = message.trim();
+  for (let match; (match = /^\[(voice|opener):([^\]]*)\]\s*/.exec(text)); text = text.slice(match[0].length)) found[match[1]] = match[2].trim();
+  const [words, tone] = (found.opener ?? '').split('|').map((part) => part.trim());
+  return { text, voice: /^[\w-]{1,128}$/.test(found.voice) ? found.voice : undefined, opener: words ? { text: words, tone: tone || undefined } : undefined };
+}
+
 class Call {
   constructor(client, meeting) {
     this.client = client;
@@ -78,7 +88,7 @@ class Call {
       clear: () => this.audio?.clear(),
       // Counted while they are still speaking; the message does not wait for it.
       onVoice: () => void this.count(),
-      onText: (text) => this.heard(text),
+      onText: (text, said) => this.heard(text, said),
       isCalled: (text) => client.isCalled(text),
       direct: () => this.room.private,
     });
@@ -137,7 +147,8 @@ class Call {
     this.audio?.close();
   }
 
-  heard(text) {
+  // `said` is `text` without our notes, which quote the bot and so may name it.
+  heard(text, said) {
     const alone = this.room.private;
     const chat = `${this.meeting}:${alone ? 'owner' : 'room'}`;
     // Unique and increasing, also across a restart of this process.
@@ -153,7 +164,7 @@ class Call {
         external: !alone && (this.room.outsiders || !this.room.known) },
       message: { id, type: 'text' },
       reply_route: { action: 'message.reply', input: { message_id: id } },
-      data: !alone && this.client.isCalled(text) ? { addressed: true } : {},
+      data: !alone && this.client.isCalled(said) ? { addressed: true } : {},
     });
   }
 
@@ -242,10 +253,10 @@ export class LarkMeetingClient {
   async speak(target, content) {
     const [, meeting, side] = /^([^:]+):(owner|room)(?::\d+)?$/.exec(target) ?? [];
     if (!meeting) throw notSent('this is not a meeting');
-    const text = String(content?.text ?? '').trim();
+    const { text, voice, opener } = directions(String(content?.text ?? ''));
     const call = this.calls.get(meeting);
     if (!call || call.finished) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(text, content?.voice, { text: content?.filler, tone: content?.filler_tone });
+    await call.say(text, voice, opener);
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }

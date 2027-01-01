@@ -15,7 +15,7 @@ LARKMEET_OWNER_OPEN_ID=
 OV_SUPERAGENT_VOLC_SPEECH_API_KEY=
 ```
 
-应用必须和被邀请的机器人一致，open_id 属于该应用。应用密钥能获得该机器人已获授权的其他能力，只交给信任的代码。可选变量见 `ovsa.connector.json`。`LARKMEET_NAME` 默认 Nova，可设置音色、别名、热词。`LARKMEET_PREFETCH=1` 可在启动后预合成开场语，可能计费。开场语存在状态目录的 `fillers/`，由 `send_message` 的 `filler` 和 `filler_tone` 选用。`check` 验证活跃会议查询，不连接音频，不调用计费语音。
+应用必须和被邀请的机器人一致，open_id 属于该应用。应用密钥能获得该机器人已获授权的其他能力，只交给信任的代码。可选变量见 `ovsa.connector.json`。`LARKMEET_NAME` 默认 Nova，可设置音色、别名、热词。`LARKMEET_PREFETCH=1` 可在启动后预合成开场语，可能计费。开场语存在状态目录的 `fillers/`，由消息开头的 `[opener: 开场语 | 语气]` 选用，`[voice: 音色 ID]` 只换这一条的音色，两者都不会念出来。`check` 验证活跃会议查询，不连接音频，不调用计费语音。
 
 ## 运行和行为
 

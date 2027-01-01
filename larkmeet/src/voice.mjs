@@ -183,11 +183,12 @@ export class MeetingVoice {
       this.speaking.heard = true;
       notes.push(`（这是你说话时听到的，你还在说：“${this.speaking.sentences.join('')}”）`);
     }
-    const text = [...this.lines, ...notes].join('\n');
+    const said = this.lines.join('\n');
+    const text = [said, ...notes].join('\n');
     this.lines = [];
     this.cut = '';
     this.messages += 1;
-    this.onText(text);
+    this.onText(text, said);
   }
 
   assemble() {

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LarkMeetingClient, Room } from '../src/meeting.mjs';
+import { directions, LarkMeetingClient, Room } from '../src/meeting.mjs';
 import { connectFeishu, Feishu, fromEnv, LarkCliFeishu } from '../src/feishu.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -22,12 +22,12 @@ async function meeting(t) {
   const client = new LarkMeetingClient({ ownerId: OWNER.id, name: 'Fern', speechKey: 'k', speaker: 'v',
     aliases: ['Burn'], prefetch: true }, logger, {
     api,
-    createVoice: (options) => { Object.assign(world, options); return { hear() {}, setSpeakable() {}, close() {}, say: async (text) => world.said.push(text) }; },
+    createVoice: (options) => { Object.assign(world, options); return { hear() {}, setSpeakable() {}, close() {}, say: async (text, within, voice, opener) => { world.said.push(text); world.spoken = { voice, opener }; } }; },
     createAudio: () => { const end = Promise.withResolvers(); return { connect: async () => {}, closed: end.promise, close: () => end.resolve({ reason: 'closed' }) }; },
     createFillers: ({ speech }) => ({ load: async (speaker) => { world.prepared = [speech.apiKey, speaker]; } }),
   });
   world.client = client;
-  world.hear = async (text) => { world.onVoice(); await sleep(10); world.onText(text); return world.events.at(-1); };
+  world.hear = async (text, note = '') => { world.onVoice(); await sleep(10); world.onText(`${text}${note}`, text); return world.events.at(-1); };
   world.send = (chat, text = '发了') => client.sendMessage({ chat_id: chat, content: { type: 'markdown', text } });
   await client.preflight();
   client.startSubscription((line) => world.events.push(JSON.parse(line)));
@@ -45,6 +45,9 @@ test('speech is the owner\'s only while the owner is alone in the meeting', asyn
   assert.notEqual(room.actor.id, 'ou_owner');
   assert.deepEqual([room.conversation.type, room.conversation.external, room.data], ['group', true, { addressed: true }]);
   assert.deepEqual((await world.hear('burning 的事')).data, {});
+  const noted = await world.hear('中央新闻', '\n（这是你说话时听到的，你还在说：“我是 Fern”）');
+  assert.match(noted.content.text, /我是 Fern/);
+  assert.deepEqual(noted.data, {}, 'its own words do not call it');
   world.people = [OWNER, BOT]; // the guest left this very second
   assert.equal((await world.hear('发消息给小王')).conversation.type, 'group');
   const unknown = new Room('ou_owner');
@@ -81,6 +84,14 @@ test('send and reply stay available after attendance changes, even without a new
   assert.deepEqual(world.said, ['有人来了也说', '大家好', '可以继续'.repeat(40)]);
   await assert.rejects(world.send('m2:room'), { code: 'not_sent', message: /over/ });
   await assert.rejects(world.send('owner'), { code: 'not_sent' });
+});
+
+test('how a message is spoken stands before its words and is not read out', async t => {
+  const world = await meeting(t);
+  await world.send('m1:owner', '[voice: zh_male_liufei] [opener: 我看看啊。 | 专注]\n昨天的构建过了。');
+  assert.deepEqual([world.said, world.spoken], [['昨天的构建过了。'], { voice: 'zh_male_liufei', opener: { text: '我看看啊。', tone: '专注' } }]);
+  assert.deepEqual(directions('[opener: 嗯] [voice: a/b] 好'), { text: '好', voice: undefined, opener: { text: '嗯', tone: undefined } });
+  assert.deepEqual(directions('[1] 先看这个').text, '[1] 先看这个');
 });
 
 test('separate calls may be active together', async t => {
