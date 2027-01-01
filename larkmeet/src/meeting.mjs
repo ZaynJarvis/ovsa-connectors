@@ -19,6 +19,7 @@ const eventMessage = (connector, fields) => ({
 const safeError = error => error?.name || 'Error';
 import { Feishu } from './feishu.mjs';
 import { Fillers } from './fillers.mjs';
+import { createJudge } from './judge.mjs';
 import { MeetingAudio } from './realtime.mjs';
 import { MeetingVoice, notSent } from './voice.mjs';
 
@@ -69,6 +70,7 @@ class Call {
     this.voice = client.createVoice({
       speech: client.speech,
       fillers: client.fillers,
+      judge: client.judge,
       logger: client.logger,
       play: (pcm) => {
         if (this.audio?.socket?.readyState !== 1) throw notSent('the meeting audio is disconnected');
@@ -167,6 +169,7 @@ export class LarkMeetingClient {
     this.names = [...name, ...aliases].map((item) => item.toLowerCase());
     this.speech = { apiKey, speaker, hotwords: [...name, ...hotwords] };
     this.fillers = createFillers({ speech: this.speech, logger });
+    this.judge = config.judgeKey ? createJudge({ apiKey: config.judgeKey, model: config.judgeModel, name: config.name }) : null;
     this.calls = new Map();
     this.onLine = null;
   }

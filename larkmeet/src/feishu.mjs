@@ -4,6 +4,7 @@ export function fromEnv(env = process.env) {
   return validate({ name: env.LARKMEET_NAME, appId: env.LARKMEET_APP_ID,
     ownerId: env.LARKMEET_OWNER_OPEN_ID, appSecret: env.LARKMEET_APP_SECRET,
     speechKey: env.OV_SUPERAGENT_VOLC_SPEECH_API_KEY, speaker: env.LARKMEET_SPEAKER || undefined,
+    judgeKey: env.LARKMEET_ARK_API_KEY || undefined, judgeModel: env.LARKMEET_JUDGE_MODEL || undefined,
     aliases: list('LARKMEET_ALIASES'), hotwords: list('LARKMEET_HOTWORDS'),
     prefetch: env.LARKMEET_PREFETCH === '1' });
 }

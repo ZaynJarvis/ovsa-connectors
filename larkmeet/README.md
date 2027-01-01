@@ -23,6 +23,8 @@ OV_SUPERAGENT_VOLC_SPEECH_API_KEY=
 
 `prompt.md` 只含传输说明。`SOUL.example.md` 是可选建议，不会自动启用，也不会修改现有 SOUL。发言范围、时机和简短程度由实例决定。跨渠道通知仍走原有主渠道。
 
+播报时听到别的人声，默认识别出 4 个字就停。配置 `LARKMEET_ARK_API_KEY` 后，识别出的文字先交给方舟小模型（默认 `doubao-seed-2-0-mini-260428`，可用 `LARKMEET_JUDGE_MODEL` 更换）判断是不是对助手说的，是才停。电视声、旁人闲聊和附和不打断播报，文字照常作为消息送达。只说“停”“等一下”之类会立即停。判断超时或出错按打断处理。
+
 ## 验证和来源
 
 `node --test` 离线验证音频、ASR/TTS、插话、主动发言、参会者变化和多会议。实际应用授权、实时入会、计费及可听效果仍需授权会议验收。参考 [飞书会议集成指南](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/vc-v1) 与 [活跃会议查询](https://github.com/larksuite/cli/blob/main/shortcuts/vc/vc_meeting_list_active.go)。

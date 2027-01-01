@@ -7,7 +7,7 @@
   "requires": [
     "lark"
   ],
-  "notice": "飞书机器人入会后接入实时音频，会议混音与播报文本会交给火山语音服务，可能计费。会议发言全场可听。请先确认应用和会议授权。",
+  "notice": "飞书机器人入会后接入实时音频，会议混音与播报文本会交给火山语音服务，配置了方舟 Key 时插话文字还会交给方舟模型，均可能计费。会议发言全场可听。请先确认应用和会议授权。",
   "env": {
     "LARKMEET_APP_ID": {
       "label": "飞书自建应用 ID",
@@ -26,6 +26,13 @@
       "label": "火山语音 API Key",
       "required": true,
       "secret": true
+    },
+    "LARKMEET_ARK_API_KEY": {
+      "label": "方舟 API Key，用来判断插话是不是对助手说的，留空则听到人声就停",
+      "secret": true
+    },
+    "LARKMEET_JUDGE_MODEL": {
+      "label": "判断插话的方舟模型 ID"
     },
     "LARKMEET_NAME": {
       "label": "会议中称呼",
