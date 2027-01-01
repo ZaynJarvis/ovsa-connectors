@@ -6,7 +6,7 @@ OVSA 外部会议语音渠道。内置 lark 负责接收会议邀请和入会。
 
 需要 Node 24+ 和已能入会的飞书中国站自建应用。核对会议查询、`vc:meeting.bot.realtime:write`、邀请事件 `vc.bot.meeting_invited_v1`，以及会中发言权限。为避免两个进程抢同一条音频连接，迁移时先退出旧版会议语音通道。内置飞书仍然接收邀请。
 
-本目录的入口清单为 [ovsa.connector.json](ovsa.connector.json)。用 `ovsa setup --connector https://github.com/ZaynJarvis/ovsa-connectors --dir larkmeet` 安装，分支或完整提交用 `--ref` 指定。安装时逐项填写本渠道的 ENV，或用 `--env-file` 从权限为 0600 的私有文件导入。必填的四个值如下。实际值不要提交到仓库。
+本目录的入口清单为 [ovsa.connector.json](ovsa.connector.json)。用 `ovsa setup --connector https://github.com/ZaynJarvis/ovsa-connectors --dir larkmeet` 安装，分支或完整提交用 `--ref` 指定。安装时逐项填写本渠道的 ENV，或用 `--variables` 从权限为 0600 的私有文件导入。必填的四个值如下。实际值不要提交到仓库。
 
 ```dotenv
 LARKMEET_APP_ID=
