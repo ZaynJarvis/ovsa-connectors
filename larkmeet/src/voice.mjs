@@ -3,16 +3,26 @@
 
 // The ears and the mouth of one meeting, and no mind: what people say goes out
 // as text once they pause, and what the agent sends is spoken word for word.
+// Alone with the owner every finished sentence goes out at once, so that the
+// agent thinks while they pause; what they add makes an unspoken reply stale.
 // Barge-in and the bot's own echo are settled here, where they cannot wait.
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Recognizer, synthesize } from './speech.mjs';
+import { pauseAfter, quietStart } from './fillers.mjs';
+import { overlap } from './text.mjs';
 
-const ASSEMBLE_MS = 600; // a pause this long ends the message
+// A pause this long ends the message, on top of the one that ended the sentence:
+// shorter when what they said sounds complete.
+const ASSEMBLE_MS = 600;
+const COMPLETE_MS = 300;
+const COMPLETE = /[。！？!?.]$/;
 const GAP_MS = 500; // speak only after this much quiet
 const STUCK_MS = 4_000; // a sentence that never became final holds both no longer
 const FRAME_MS = 40;
 const FRAME_BYTES = FRAME_MS * 48;
 const LATE_MS = 200;
+const LEAD_MS = 200; // synthesized silence dropped at most between an opener and the reply
 const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
 const NOISE_CHARS = 4; // "嗯" and "对" are listening noises
@@ -36,27 +46,6 @@ export function speakable(text) {
 // A dot is no boundary: "3.5" is likelier in speech than an ASCII full stop.
 export function splitSentences(text) {
   return (text.match(/[^。！？!?；;\n]+[。！？!?；;\n]*/g) ?? []).map((part) => part.trim()).filter((part) => bare(part));
-}
-
-// How much of `heard` is in `said`, counting shared runs of two or more
-// characters: single ones match between any two Chinese sentences.
-export function overlap(heard, said) {
-  let best = 0;
-  let endHeard = 0;
-  let endSaid = 0;
-  let row = new Uint16Array(said.length + 1);
-  for (let i = 1; i <= heard.length; i += 1) {
-    const next = new Uint16Array(said.length + 1);
-    for (let j = 1; j <= said.length; j += 1) {
-      if (heard[i - 1] !== said[j - 1]) continue;
-      next[j] = row[j - 1] + 1;
-      if (next[j] > best) [best, endHeard, endSaid] = [next[j], i, j];
-    }
-    row = next;
-  }
-  if (best < 2) return 0;
-  return best + overlap(heard.slice(0, endHeard - best), said.slice(0, endSaid - best))
-    + overlap(heard.slice(endHeard), said.slice(endSaid));
 }
 
 // `sentence` as [heard, not heard] after `seconds` of it. `timed` is what
@@ -114,14 +103,16 @@ async function* frames(pieces) {
 export class MeetingVoice {
   // play(pcm) and clear() reach the meeting; onText(text) gets each message
   // people said, onVoice() the first sound of one. isCalled(text) tells whether
-  // the bot's name is in it.
-  constructor({ speech, play, clear, onText, onVoice = () => {}, isCalled = () => false, logger, fillers = null,
+  // the bot's name is in it, direct() whether only the owner is there.
+  constructor({ speech, play, clear, onText, onVoice = () => {}, isCalled = () => false, direct = () => false, logger, fillers = null,
     recognizer = (options) => new Recognizer(options), synthesizer = synthesize }) {
-    Object.assign(this, { speech, play, clear, onText, onVoice, isCalled, logger, synthesizer, fillers });
+    Object.assign(this, { speech, play, clear, onText, onVoice, isCalled, direct, logger, synthesizer, fillers });
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
+    this.sessions = new Map(); // speaker => what it has said here, for synthesis to go on from
     this.odd = Buffer.alloc(0);
     this.lines = [];
     this.messages = 0; // handed to the agent so far
+    this.added = 0; // those of them that are more than a listening noise
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
     this.speaking = null; // what is being said: { control, audible, heard, sentences, timed, index, frames, total }
@@ -179,24 +170,29 @@ export class MeetingVoice {
       if (this.talking && !stop && bare(text).length < NOISE_CHARS) return;
       if (stop) this.interrupt();
       this.lines.push(text);
+      if (this.direct()) return this.handOver();
     }
     if (this.lines.length) this.assemble();
   }
 
+  handOver() {
+    clearTimeout(this.timer);
+    if (this.lines.some((line) => bare(line).length >= NOISE_CHARS || STOP.test(line) || STOP_ALONE.test(bare(line)))) this.added += 1;
+    const notes = this.cut ? [this.cut] : [];
+    if (this.talking) {
+      this.speaking.heard = true;
+      notes.push(`（这是你说话时听到的，你还在说：“${this.speaking.sentences.join('')}”）`);
+    }
+    const text = [...this.lines, ...notes].join('\n');
+    this.lines = [];
+    this.cut = '';
+    this.messages += 1;
+    this.onText(text);
+  }
+
   assemble() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      const notes = this.cut ? [this.cut] : [];
-      if (this.talking) {
-        this.speaking.heard = true;
-        notes.push(`（这是你说话时听到的，你还在说：“${this.speaking.sentences.join('')}”）`);
-      }
-      const text = [...this.lines, ...notes].join('\n');
-      this.lines = [];
-      this.cut = '';
-      this.messages += 1;
-      this.onText(text);
-    }, this.partial ? STUCK_MS : ASSEMBLE_MS);
+    this.timer = setTimeout(() => this.handOver(), this.partial ? STUCK_MS : COMPLETE.test(this.lines.at(-1)) ? COMPLETE_MS : ASSEMBLE_MS);
   }
 
   interrupt() {
@@ -218,12 +214,12 @@ export class MeetingVoice {
   }
 
   // Resolves once the text is audible; rejects when nobody got to hear it.
-  // `speaker` is a voice for this text alone, `filler` the opener that suits it.
+  // `speaker` is a voice for this text alone, `filler` its opener: { text, tone }.
   say(text, withinMs, speaker = this.speech.speaker, filler = undefined) {
     // The agent has words heard during this speech and answers: they were meant for it.
     if (this.talking && this.speaking.heard) this.interrupt();
     const audible = Promise.withResolvers();
-    const turn = { expired: false, messages: this.messages };
+    const turn = { expired: false, messages: this.messages, added: this.added };
     const timer = setTimeout(() => {
       turn.expired = true;
       turn.synthesis?.abort();
@@ -237,23 +233,40 @@ export class MeetingVoice {
     return audible.promise;
   }
 
-  // Waits for a gap; false when the wait took too long.
+  // Waits for a gap; false when the wait took too long. Alone with the owner, a
+  // reply to half of what they said is not worth hearing: the agent has the rest.
   async gap(turn) {
     while (Date.now() - this.lastVoice < (this.partial ? STUCK_MS : GAP_MS)) {
       if (turn.expired) return false;
       await sleep(50);
     }
     if (this.closed || !this.speakable) throw notSent(this.why);
+    if (!turn.expired && this.direct() && this.added !== turn.added) throw notSent('they went on talking before it was heard; what they added is your next input, answer all of it together');
     return !turn.expired;
   }
 
   // Something to say while the reply is synthesized, for those waiting for it.
   // None once they have said more than the reply answers: right after those
   // words it would sound like an answer to them, before any thought.
-  filler(text, speaker, name, turn) {
+  filler(text, speaker, opener, turn) {
+    void this.fillers?.load?.(speaker); // a voice new to the meeting gets its openers, whether or not this reply has one
     if (this.partial || this.lines.length || this.messages !== turn.messages) return null;
     if (!this.fillers || bare(text).length < FILL_CHARS || Date.now() - this.lastVoice > FILL_WITHIN_MS) return null;
-    return this.fillers.pick(speaker, name);
+    return this.fillers.pick(speaker, opener?.text, opener?.tone);
+  }
+
+  // One sentence. A synthesis session can break on the server and then refuses
+  // everything: forget it, and say the sentence without one.
+  async* synthesis(sentence, options) {
+    let heard = false;
+    try {
+      for await (const pcm of this.synthesizer(sentence, options)) { heard = true; yield pcm; }
+    } catch (error) {
+      if (this.sessions.get(options.speaker) === options.session) this.sessions.delete(options.speaker);
+      if (heard || options.signal.aborted) throw error;
+      this.logger.warn('meeting_speech_retried', { error });
+      yield* this.synthesizer(sentence, { ...options, session: undefined });
+    }
   }
 
   async speak(text, turn, started, speaker, opener) {
@@ -265,10 +278,12 @@ export class MeetingVoice {
     turn.synthesis = control;
     const timed = sentences.map(() => []);
     this.speaking = { control, audible: false, heard: false, sentences, timed, index: 0, frames: 0, total: 0 };
+    if (!this.sessions.has(speaker)) this.sessions.set(speaker, randomUUID());
+    const session = this.sessions.get(speaker);
     const clips = [];
     const clip = (index) => {
-      if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
-        ...this.speech, speaker, signal, onWords: (parts) => { timed[index] = parts; },
+      if (index < sentences.length) clips[index] ??= eager(this.synthesis(sentences[index], {
+        ...this.speech, speaker, session, signal, onWords: (parts) => { timed[index] = parts; },
       }));
       return clips[index];
     };
@@ -292,11 +307,16 @@ export class MeetingVoice {
         this.said = [filler.text];
         this.speaking.audible = true;
         for await (const frame of frames([filler.pcm])) if (!await send(frame)) return started();
+        // From the last word on, whether or not the reply is ready by then. The
+        // last frame is padded.
+        const padding = (FRAME_BYTES - (filler.pcm.length % FRAME_BYTES)) % FRAME_BYTES;
+        due += pauseAfter(filler) - padding / 48;
       }
       for (let index = 0; index < sentences.length; index += 1) {
         const pieces = clip(index);
         clip(index + 1);
         let fresh = true;
+        let lead = filler && index === 0; // its own silence would come on top of the pause
         for await (const frame of frames(pieces)) {
           if (!begun) {
             // Somebody may have started to talk while this was synthesized. After
@@ -305,23 +325,32 @@ export class MeetingVoice {
             if (signal.aborted) return started();
             begun = true;
             if (!filler) this.said = [];
-            // Resolve only once the first frame has been passed to the transport.
           }
           if (fresh) {
             this.said.push(sentences[index]);
             Object.assign(this.speaking, { index, frames: 0 });
           }
           fresh = false;
+          if (lead) {
+            const quiet = quietStart(frame);
+            if (quiet * 2 === frame.length && this.speaking.frames * FRAME_MS < LEAD_MS) {
+              this.speaking.frames += 1; // the word times count it
+              continue;
+            }
+            lead = false;
+            due -= quiet / 24;
+          }
           if (!await send(frame)) return;
+          // Sent once the first frame has been handed to the meeting.
           if (!this.speaking.total) { this.speaking.audible = true; started(); }
           this.speaking.frames += 1;
           this.speaking.total += 1;
         }
       }
-      if (!begun) throw notSent('speech synthesis returned no audio');
+      if (!this.speaking.total) throw notSent('speech synthesis returned no audio');
     } catch (error) {
       if (signal.aborted && this.speaking.audible) return started();
-      if (begun) this.markCut();
+      if (this.speaking.total) this.markCut();
       throw error;
     } finally {
       control.abort();

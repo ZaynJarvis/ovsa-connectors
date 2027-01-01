@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LarkMeetingClient, Room } from '../src/meeting.mjs';
-import { Feishu, fromEnv } from '../src/feishu.mjs';
+import { connectFeishu, Feishu, fromEnv, LarkCliFeishu } from '../src/feishu.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 const OWNER = { id: 'ou_owner', user_type: 1, status: 2 };
@@ -122,4 +122,19 @@ test('missing ENV, permission failures and non-TLS endpoints are refused', async
   await assert.rejects(api.active());
   api.get = async () => ({ url: 'ws://example.invalid' });
   await assert.rejects(api.endpoint('101'));
+});
+
+test('with a lark-cli profile the same routes are asked through it, without an app secret', async () => {
+  const env = { LARKMEET_NAME: 'Nova', LARKMEET_OWNER_OPEN_ID: 'ou_demo', OV_SUPERAGENT_VOLC_SPEECH_API_KEY: 'k', LARKMEET_LARK_PROFILE: 'superagent-demo', LARKMEET_LARK_CLI: '/bin/lark-cli' };
+  const config = fromEnv(env);
+  assert.ok(connectFeishu(config) instanceof LarkCliFeishu);
+  const seen = [];
+  let answer = { ok: true, data: { meetings: [{ meeting_id: '101' }] } };
+  const api = new LarkCliFeishu(config, async (...call) => { seen.push(call); return { stdout: JSON.stringify(answer) }; });
+  assert.deepEqual(await api.active(), ['101']);
+  assert.equal(seen[0][0], '/bin/lark-cli');
+  assert.deepEqual(seen[0][1].slice(0, 7), ['--profile', 'superagent-demo', 'api', 'GET', '/open-apis/vc/v1/bots/user_active_meeting', '--params', '{"user_id":"ou_demo"}']);
+  answer = { ok: false };
+  await assert.rejects(api.active());
+  assert.throws(() => fromEnv({ ...env, LARKMEET_LARK_PROFILE: '' }));
 });

@@ -5,14 +5,17 @@ import { LarkMeetingClient } from './src/meeting.mjs';
 
 const operations = ['message.send', 'message.reply'];
 const manifest = {
-  protocol_version: '0.2', name: 'larkmeet', version: '0.2.0', capabilities: ['events', 'actions'],
-  actions: Object.fromEntries(operations.map(name => [name, { content: ['markdown'] }])),
+  protocol_version: '0.2', name: 'larkmeet', version: '0.3.0', capabilities: ['events', 'actions'],
+  // `voice`: a message may name its voice and opener. Interim messages would only talk over people.
+  actions: { 'message.send': { content: ['markdown'], interim: false, voice: true }, 'message.reply': { content: ['markdown'], interim: false } },
   queries: [], auth_schema: {}, config_schema: {},
   operation_timeouts_ms: Object.fromEntries(operations.map(name => [name, 45000])),
 };
 
-const log = message => console.error(JSON.stringify({ level: 'warn', message }));
-const logger = { debug() {}, info() {}, warn: log, error: log };
+// One JSON line each; an error is only named, so no address or key gets out.
+const log = level => (message, { error, ...fields } = {}) =>
+  console.error(JSON.stringify({ level, message, ...fields, ...(error ? { error: error.name ?? String(error) } : {}) }));
+const logger = { debug() {}, info: log('info'), warn: log('warn'), error: log('error') };
 const output = item => process.stdout.write(JSON.stringify(item) + '\n');
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let client;
@@ -22,7 +25,7 @@ async function run({ type, protocol_version, operation, payload }) {
     case 'spec': return { manifest };
     case 'check': {
       if (Number(process.versions.node.split('.')[0]) < 24) throw new Error();
-      const next = new LarkMeetingClient(fromEnv(), logger);
+      const next = new LarkMeetingClient({ ...fromEnv(), state: process.argv[2] }, logger);
       const checked = await next.preflight();
       await client?.stop();
       client = next;
@@ -42,7 +45,7 @@ async function respond(item) {
   try { output({ ...result, ok: true, result: await run(item) }); }
   catch (e) {
     const error = item.operation === 'check' ? 'Check Node 24, channel ENV and Feishu meeting permission'
-      : 'Meeting request declined or unconfirmed';
+      : e.code === 'not_sent' ? e.message : 'Meeting request declined or unconfirmed';
     output({ ...result, ok: false, error, ...(e.code === 'not_sent' ? { code: e.code } : {}) });
   }
 }

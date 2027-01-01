@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
 export function fromEnv(env = process.env) {
   const list = k => (env[k] || '').split(',').map(v => v.trim()).filter(Boolean);
-  return validate({ name: env.LARKMEET_NAME, appId: env.LARKMEET_APP_ID,
+  return validate({ name: env.LARKMEET_NAME, profile: env.LARKMEET_LARK_PROFILE || undefined,
+    larkCli: env.LARKMEET_LARK_CLI || 'lark-cli', appId: env.LARKMEET_APP_ID,
     ownerId: env.LARKMEET_OWNER_OPEN_ID, appSecret: env.LARKMEET_APP_SECRET,
     speechKey: env.OV_SUPERAGENT_VOLC_SPEECH_API_KEY, speaker: env.LARKMEET_SPEAKER || undefined,
     aliases: list('LARKMEET_ALIASES'), hotwords: list('LARKMEET_HOTWORDS'),
@@ -9,10 +13,10 @@ export function fromEnv(env = process.env) {
 }
 
 export function validate(cfg) {
-  for (const key of ['ownerId', 'appId', 'appSecret', 'speechKey', 'name']) {
+  for (const key of ['ownerId', 'speechKey', 'name', ...(cfg.profile ? [] : ['appId', 'appSecret'])]) {
     if (typeof cfg[key] !== 'string' || !cfg[key].trim()) throw new Error('missing setting');
   }
-  if (!/^ou_[A-Za-z0-9_-]+$/.test(cfg.ownerId) || !/^cli_[A-Za-z0-9_-]+$/.test(cfg.appId)
+  if (!/^ou_[A-Za-z0-9_-]+$/.test(cfg.ownerId) || !(cfg.profile ? /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(cfg.profile) : /^cli_[A-Za-z0-9_-]+$/.test(cfg.appId))
       || cfg.name.length > 40) throw new Error('invalid meeting binding');
   return cfg;
 }
@@ -73,3 +77,22 @@ export class Feishu {
     return address;
   }
 }
+
+// The same questions asked through lark-cli, as the bot of one of its profiles:
+// the app secret stays where lark-cli keeps it.
+export class LarkCliFeishu extends Feishu {
+  constructor(config, run = promisify(execFile)) {
+    super(config);
+    this.run = run;
+  }
+
+  async get(route, query) {
+    const { stdout } = await this.run(this.cfg.larkCli, ['--profile', this.cfg.profile, 'api', 'GET', `/open-apis/vc/v1/${route}`,
+      '--params', JSON.stringify(query), '--as', 'bot', '--format', 'json'], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 });
+    const answer = JSON.parse(stdout);
+    if (!answer.ok) throw new Error('meeting authorization or permission check failed');
+    return answer.data;
+  }
+}
+
+export const connectFeishu = (config) => (config.profile ? new LarkCliFeishu(config) : new Feishu(config));
