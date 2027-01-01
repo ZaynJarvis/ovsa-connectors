@@ -12,9 +12,9 @@
 // is there is read in the background, and what may be said with others there is
 // for the instance's SOUL to decide.
 import { setTimeout as sleep } from 'node:timers/promises';
-// Adapted for the external 0.1 transport on 2026-12-31.
+// Adapted for the external 0.2 transport on 2026-12-31.
 const eventMessage = (connector, fields) => ({
-  protocol_version: '0.1', type: 'EVENT', connector, instance: connector, ...fields,
+  protocol_version: '0.2', type: 'EVENT', connector, instance: connector, ...fields,
 });
 const safeError = error => error?.name || 'Error';
 import path from 'node:path';
