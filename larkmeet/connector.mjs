@@ -45,7 +45,7 @@ async function respond(item) {
   try { output({ ...result, ok: true, result: await run(item) }); }
   catch (e) {
     const error = item.operation === 'check' ? 'Check Node 24, channel ENV and Feishu meeting permission'
-      : 'Meeting request declined or unconfirmed';
+      : e.code === 'not_sent' ? e.message : 'Meeting request declined or unconfirmed';
     output({ ...result, ok: false, error, ...(e.code === 'not_sent' ? { code: e.code } : {}) });
   }
 }
