@@ -80,6 +80,7 @@ class Call {
       onVoice: () => void this.count(),
       onText: (text) => this.heard(text),
       isCalled: (text) => client.isCalled(text),
+      direct: () => this.room.private,
     });
   }
 

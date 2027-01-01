@@ -18,9 +18,11 @@ export const DEFAULT_SPEAKER = 'multi_male_yangguangqingnian_v3_uranus_bigtts';
 // 16 kHz, 16-bit mono: 100 ms per packet.
 const PACKET_BYTES = 3_200;
 // The meeting may send nothing while everybody is quiet, and the recognizer
-// needs silence to end a sentence, and packets to stay connected.
+// needs silence to end a sentence, and packets to stay connected. After this
+// long without audio, the silence is made up, and from then on as it passes.
 const QUIET_MS = 250;
-const SILENCE = Buffer.alloc(6_400);
+const STEP_MS = 100;
+const BYTES_PER_MS = 32;
 const RECONNECT_MS = [250, 1_000, 3_000, 10_000];
 // Kept while the recognizer reconnects: the newest 10 s.
 const MAX_BACKLOG_BYTES = 320_000;
@@ -86,6 +88,7 @@ export class Recognizer {
         this.ready = true;
         if (result) this.read(result);
         this.flush();
+        if (!this.quiet) this.awaitAudio(QUIET_MS);
       } catch (error) {
         problem = error.message;
         socket.close();
@@ -93,7 +96,7 @@ export class Recognizer {
     });
     socket.addEventListener('error', () => {});
     socket.addEventListener('close', () => {
-      clearTimeout(this.quiet);
+      this.awaitAudio(null);
       this.ready = false;
       if (this.closed) return;
       this.failures = Date.now() - openedAt > 30_000 ? 0 : this.failures + 1;
@@ -116,6 +119,17 @@ export class Recognizer {
     this.backlog = Buffer.concat([this.backlog, pcm]);
     if (this.backlog.length > MAX_BACKLOG_BYTES) this.backlog = this.backlog.subarray(-MAX_BACKLOG_BYTES);
     this.flush();
+    if (this.ready) this.awaitAudio(QUIET_MS);
+  }
+
+  // Silence for `ms` without audio. What the recognizer answers in between
+  // does not put it off.
+  awaitAudio(ms) {
+    clearTimeout(this.quiet);
+    this.quiet = ms && setTimeout(() => {
+      this.feed(Buffer.alloc(ms * BYTES_PER_MS));
+      if (this.ready) this.awaitAudio(STEP_MS);
+    }, ms);
   }
 
   flush() {
@@ -124,13 +138,11 @@ export class Recognizer {
       this.socket.send(packet(2, 1, this.sequence++, this.backlog.subarray(0, PACKET_BYTES)));
       this.backlog = this.backlog.subarray(PACKET_BYTES);
     }
-    clearTimeout(this.quiet);
-    this.quiet = setTimeout(() => this.feed(SILENCE), QUIET_MS);
   }
 
   close() {
     this.closed = true;
-    clearTimeout(this.quiet);
+    this.awaitAudio(null);
     clearTimeout(this.retry);
     this.socket.close();
   }
@@ -151,12 +163,15 @@ async function* lines(body) {
   if (buffer.trim()) yield buffer;
 }
 
+// Whether what a voice says in one session follows on in manner and pitch.
+export const followsOn = (speaker) => speaker.includes('_v3_');
+
 // The request for one sentence. A voice belongs to one model: 3.0 voices have
 // _v3_ in their id and an API of their own.
 // `tone` ({ instruction, tag }) is how a 3.0 voice says it; a 2.0 one goes without both.
 // Requests of one `session` follow on from each other in manner and pitch.
 function ttsRequest(text, speaker, apiKey, tone, session) {
-  if (speaker.includes('_v3_')) {
+  if (followsOn(speaker)) {
     return [`${TTS3_URL}/${encodeURIComponent(speaker)}/streaming`, { 'X-Api-Key': apiKey, 'X-Request-Id': randomUUID() },
       { model_id: 'doubao-seed-tts-3.0', text: tone?.tag ? `[${tone.tag}]${text}` : text, output_format: { format: 'pcm', sample_rate: 24_000 },
         ...(session ? { session_id: session } : {}), ...(tone ? { voice_settings: { instructions: [tone.instruction] } } : {}), enable_inline_tag: Boolean(tone?.tag), enable_subtitle: true }];
