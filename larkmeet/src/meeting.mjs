@@ -187,8 +187,9 @@ export class LarkMeetingClient {
 
   async preflight() {
     await this.api.active();
+    // A meeting is no place to reach the owner unasked, so there is no target.
     this.owner = this.config.ownerId;
-    return { version: '0.3.0', owner: { id: this.owner, target: { chat_id: 'owner' } } };
+    return { version: '0.3.0', owner: { id: this.owner, target: {} } };
   }
 
   startSubscription(onLine) {

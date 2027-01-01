@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """External connector that answers in Feishu as the signed-in person, through LarkAgentX.
 
-connector.py STATE_DIR         speak connector protocol 0.2 on stdio (started by the daemon)
-connector.py STATE_DIR login   sign in by QR code
+connector.py STATE_DIR speaks connector protocol 0.2 on stdio (started by the daemon).
 """
 import asyncio
 import json
@@ -239,7 +238,7 @@ class Connector:
                 asyncio.run(self.client.connect_websocket(self.on_message))
             except auth_expired:
                 write({"type": "STATUS", "connector": NAME, "status": "failed",
-                       "detail": {"error": "Feishu signed this session out; run the login command again"}})
+                       "detail": {"error": "Feishu signed this session out; run ovsa login larkme"}})
                 os._exit(1)
             except Exception as error:
                 print(f"larkme connection lost: {type(error).__name__}", file=sys.stderr)
@@ -270,7 +269,7 @@ def serve(state):
                 larkx = larkx or load_larkx(state)
                 auth = larkx.LarkAuth()
                 if not auth.cookies or not auth.user_id:
-                    raise RuntimeError(f"not signed in; run: {sys.executable} {os.path.abspath(__file__)} {state} login")
+                    raise RuntimeError("not signed in")
                 connector = Connector(larkx.LarkClient(auth))
                 # The same account owns the agent and is how it is @-mentioned here.
                 result = {"owner": {"id": connector.me, "target": {"user_id": connector.me}}, "self": {"id": connector.me}}
@@ -287,30 +286,13 @@ def serve(state):
                 raise ValueError("unknown operation")
             reply = {"ok": True, "result": result}
         except Exception as error:
-            reply = {"ok": False, "error": ("larkme not ready: run setup or sign in again" if operation == "check" else f"{operation} failed ({type(error).__name__})")}
+            reply = {"ok": False, "error": ("not signed in; run ovsa login larkme" if operation == "check" else f"{operation} failed ({type(error).__name__})")}
         write({"type": "RESULT", "request_id": request["id"], **reply})
         if operation == "stop":
             return
 
 
-def login(state):
-    larkx = load_larkx(state)
-    import qrcode
-    flow = larkx.QrLogin()
-    code = qrcode.QRCode(border=1)
-    code.add_data(flow.qr_content)
-    code.print_ascii(invert=True)
-    print("Scan with the Feishu app and confirm (3 minutes).")
-    done, _ = flow.wait()
-    if not done:
-        sys.exit("Not signed in: the code expired or was cancelled.")
-    auth = larkx.LarkAuth()
-    flow.finish(auth)
-    print(f"Signed in as user {auth.user_id}.")
-
-
 if __name__ == "__main__":
-    directory = Path(sys.argv[1]).resolve()
-    login(directory) if sys.argv[2:] == ["login"] else serve(directory)
+    serve(Path(sys.argv[1]).resolve())
     sys.stdout.flush()
     os._exit(0)
