@@ -69,7 +69,7 @@ test('a reply is spoken in real time, stops when talked over, and the next messa
   assert.deepEqual(log.sent, ['等一下，我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
 });
 
-test('only a word to stop or the name cuts a reply off; other words are a message', async (t) => {
+test('only a word to stop or the name cuts a reply off at once; other words go to the agent', async (t) => {
   const isCalled = (text) => text.includes('Nova');
   for (const noise of ['多一个职业，多一个选择。', '去以后，他的地址控制。', '一点金吧。', '嗯，谢谢啊。', '中央新闻，中央新闻小组。', '那俩都合了吧？']) {
     const { it, log, hear } = voice(t, { seconds: 2, isCalled });
@@ -80,7 +80,7 @@ test('only a word to stop or the name cuts a reply off; other words are a messag
     const { frames } = log;
     await sleep(200);
     assert.ok(log.frames > frames, 'still speaking');
-    assert.deepEqual([log.sent, log.clears], [[noise], 0]);
+    assert.deepEqual([log.sent, log.clears], [[`${noise}\n（这是你说话时听到的，你还在说：“服务都删掉了。”）`], 0]);
   }
   for (const [kind, text, clears] of [['partial', '停', 0], ['final', '停车场在哪', 0], ['final', '停。', 1], ['partial', '你先停一下', 1], ['final', '好了。', 1], ['final', '好了没有啊', 0], ['partial', 'Nova，数据库', 1]]) {
     const { it, log, hear } = voice(t, { seconds: 2, isCalled });
@@ -88,6 +88,27 @@ test('only a word to stop or the name cuts a reply off; other words are a messag
     hear(kind, text);
     assert.equal(log.clears, clears, text);
   }
+});
+
+test('the agent answering words heard while it speaks cuts that speech off', async (t) => {
+  const { it, log, hear } = voice(t, { seconds: 2 });
+  await it.say('服务都删掉了。', 2_000);
+  hear('final', '那俩都合了吧？');
+  await sleep(700);
+  assert.equal(log.clears, 0, 'until it answers');
+  await it.say('都合了', 2_000);
+  assert.equal(log.clears, 1);
+  assert.deepEqual(it.said, ['都合了']);
+  hear('final', '等一下');
+  await sleep(700);
+  assert.match(log.sent[1], /^等一下\n（你刚才的话.*都合了/);
+});
+
+test('a result that answers nobody waits for the speech before it', async (t) => {
+  const { it, log } = voice(t, { seconds: 0.6 });
+  await it.say('服务都删掉了。', 2_000);
+  await it.say('部署也好了', 3_000);
+  assert.deepEqual([log.clears, log.frames >= 15], [0, true]);
 });
 
 test('noise during the filler does not hold the reply back', async (t) => {

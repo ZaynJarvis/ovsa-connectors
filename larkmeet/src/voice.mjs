@@ -124,7 +124,7 @@ export class MeetingVoice {
     this.messages = 0; // handed to the agent so far
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
-    this.speaking = null; // what is being said: { control, audible, sentences, timed, index, frames, total }
+    this.speaking = null; // what is being said: { control, audible, heard, sentences, timed, index, frames, total }
     this.said = [];
     this.saidAt = -Infinity;
     this.cut = ''; // where our speech broke off, for the next message
@@ -166,9 +166,9 @@ export class MeetingVoice {
   onSpeech(kind, text) {
     if (!text || this.isEcho(text)) return;
     this.lastVoice = Date.now();
-    // Only a word to stop or our name cuts us off: a television and people
-    // talking to each other are recognized as words too. The rest is a message,
-    // answered once we have finished.
+    // Only a word to stop or our name cuts us off here: a television and people
+    // talking to each other are recognized as words too. The rest goes to the
+    // agent while we speak on, and its answer cuts us off (see say).
     const stop = STOP.test(text) || this.isCalled(text) || (kind === 'final' && STOP_ALONE.test(bare(text)));
     if (kind === 'partial') {
       if (!this.partial) this.onVoice();
@@ -186,7 +186,12 @@ export class MeetingVoice {
   assemble() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      const text = [...this.lines, ...(this.cut ? [this.cut] : [])].join('\n');
+      const notes = this.cut ? [this.cut] : [];
+      if (this.talking) {
+        this.speaking.heard = true;
+        notes.push(`（这是你说话时听到的，你还在说：“${this.speaking.sentences.join('')}”）`);
+      }
+      const text = [...this.lines, ...notes].join('\n');
       this.lines = [];
       this.cut = '';
       this.messages += 1;
@@ -215,6 +220,8 @@ export class MeetingVoice {
   // Resolves once the text is audible; rejects when nobody got to hear it.
   // `speaker` is a voice for this text alone, `filler` the opener that suits it.
   say(text, withinMs, speaker = this.speech.speaker, filler = undefined) {
+    // The agent has words heard during this speech and answers: they were meant for it.
+    if (this.talking && this.speaking.heard) this.interrupt();
     const audible = Promise.withResolvers();
     const turn = { expired: false, messages: this.messages };
     const timer = setTimeout(() => {
@@ -257,7 +264,7 @@ export class MeetingVoice {
     const { signal } = control;
     turn.synthesis = control;
     const timed = sentences.map(() => []);
-    this.speaking = { control, audible: false, sentences, timed, index: 0, frames: 0, total: 0 };
+    this.speaking = { control, audible: false, heard: false, sentences, timed, index: 0, frames: 0, total: 0 };
     const clips = [];
     const clip = (index) => {
       if (index < sentences.length) clips[index] ??= eager(this.synthesizer(sentences[index], {
