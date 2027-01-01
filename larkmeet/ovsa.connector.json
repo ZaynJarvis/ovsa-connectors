@@ -9,13 +9,18 @@
   ],
   "notice": "飞书机器人入会后接入实时音频，会议混音与播报文本会交给火山语音服务，可能计费。会议发言全场可听。请先确认应用和会议授权。",
   "env": {
+    "LARKMEET_LARK_PROFILE": {
+      "label": "lark-cli profile，填了就不用应用 ID 和密钥"
+    },
+    "LARKMEET_LARK_CLI": {
+      "label": "lark-cli 路径",
+      "default": "lark-cli"
+    },
     "LARKMEET_APP_ID": {
-      "label": "飞书自建应用 ID",
-      "required": true
+      "label": "飞书自建应用 ID"
     },
     "LARKMEET_APP_SECRET": {
       "label": "飞书应用密钥",
-      "required": true,
       "secret": true
     },
     "LARKMEET_OWNER_OPEN_ID": {

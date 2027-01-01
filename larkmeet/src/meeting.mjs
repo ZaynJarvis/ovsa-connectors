@@ -17,7 +17,8 @@ const eventMessage = (connector, fields) => ({
   protocol_version: '0.2', type: 'EVENT', connector, instance: connector, ...fields,
 });
 const safeError = error => error?.name || 'Error';
-import { Feishu } from './feishu.mjs';
+import path from 'node:path';
+import { connectFeishu } from './feishu.mjs';
 import { Fillers } from './fillers.mjs';
 import { MeetingAudio } from './realtime.mjs';
 import { MeetingVoice, notSent } from './voice.mjs';
@@ -158,7 +159,7 @@ class Call {
 }
 
 export class LarkMeetingClient {
-  constructor(config, logger, { api = new Feishu(config),
+  constructor(config, logger, { api = connectFeishu(config),
     createVoice = (options) => new MeetingVoice(options), createAudio = (options) => new MeetingAudio(options),
     createFillers = (options) => new Fillers(options) } = {}) {
     Object.assign(this, { config, logger, api, createVoice, createAudio });
@@ -166,7 +167,7 @@ export class LarkMeetingClient {
     const name = config.name ? [config.name] : [];
     this.names = [...name, ...aliases].map((item) => item.toLowerCase());
     this.speech = { apiKey, speaker, hotwords: [...name, ...hotwords] };
-    this.fillers = createFillers({ speech: this.speech, logger });
+    this.fillers = createFillers({ speech: this.speech, logger, dir: path.join(config.state ?? '.', 'fillers') });
     this.calls = new Map();
     this.onLine = null;
   }
@@ -174,7 +175,7 @@ export class LarkMeetingClient {
   async preflight() {
     await this.api.active();
     this.owner = this.config.ownerId;
-    return { version: '0.2.0', owner: { id: this.owner, target: { chat_id: 'owner' } } };
+    return { version: '0.3.0', owner: { id: this.owner, target: { chat_id: 'owner' } } };
   }
 
   startSubscription(onLine) {
@@ -242,7 +243,7 @@ export class LarkMeetingClient {
     const text = String(content?.text ?? '').trim();
     const call = this.calls.get(meeting);
     if (!call || call.finished) throw notSent('the meeting is over, or its audio is not connected');
-    await call.say(text, content?.voice, content?.filler);
+    await call.say(text, content?.voice, { text: content?.filler, tone: content?.filler_tone });
     const chat = `${meeting}:${side}`;
     return { message_id: `${chat}:said:${Date.now()}`, chat_id: chat };
   }

@@ -2,29 +2,34 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
+import { Fillers, pitch, shape } from '../src/fillers.mjs';
 import { spokenLength } from '../src/meeting.mjs';
-import { Fillers, shape } from '../src/fillers.mjs';
 import { decode, encode, MeetingAudio } from '../src/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/speech.mjs';
-import { MeetingVoice, overlap, speakable, splitAt, splitSentences } from '../src/voice.mjs';
+import { overlap } from '../src/text.mjs';
+import { MeetingVoice, speakable, splitAt, splitSentences } from '../src/voice.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {}) {
+function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false, broken = () => false } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
     speech: { speaker: 'default' }, logger, fillers,
     play: (pcm) => { log.frames += 1; (log.pcm ??= []).push(pcm[0]); }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
-    async* synthesizer(text, { speaker, onWords }) {
+    async* synthesizer(text, { speaker, session, onWords }) {
       log.said.push(text);
+      (log.sessions ??= []).push(session);
       log.speakers.push(speaker);
       if (slow) await sleep(slow);
-      if (fails) throw new Error('no voice');
+      if (fails || broken(session)) throw new Error('no voice');
       yield Buffer.alloc(seconds * 48_000);
       if (timed) onWords(timed(text));
     },
@@ -38,7 +43,22 @@ test('a voice holds for the message that names it', async (t) => {
   const { it, log } = voice(t);
   await it.say('换个声音', 2_000, 'other');
   await it.say('换回来了', 2_000);
-  assert.deepEqual(log.speakers, ['other', 'default']);
+  await it.say('接着说', 2_000);
+  assert.deepEqual(log.speakers, ['other', 'default', 'default']);
+  assert.ok(log.sessions[1] === log.sessions[2] && log.sessions[0] !== log.sessions[1], 'each voice goes on from itself');
+});
+
+test('a broken synthesis session is left behind and the reply still said', async (t) => {
+  let bad;
+  const { it, log } = voice(t, { broken: (session) => session && session === bad });
+  await it.say('第一句', 2_000);
+  [bad] = log.sessions;
+  await it.say('第二句。第三句', 2_000);
+  await it.tail;
+  await it.say('第四句', 2_000);
+  assert.deepEqual(it.said, ['第四句']);
+  assert.deepEqual([...log.said].sort(), ['第一句', '第三句', '第三句', '第二句。', '第二句。', '第四句'].sort());
+  assert.ok(log.sessions.at(-1) && log.sessions.at(-1) !== bad, 'the next reply starts a new session');
 });
 
 test('sentences said without a pause are one message', async (t) => {
@@ -171,20 +191,68 @@ test('cut off during the filler, the reply counts as not said; without a reply i
   await assert.rejects(broken.it.say('现在下午一点半', 3_000), { code: 'not_sent', message: /no voice/ });
 });
 
-test('fillers are made once per voice, and not repeated in a row', async () => {
+// A voice at 120 Hz, unless the text or the tone says otherwise.
+const hum = (hz, seconds = 0.6) => Buffer.from(Int16Array.from({ length: seconds * 24_000 }, (_, i) => 8_000 * Math.sin((2 * Math.PI * hz * i) / 24_000)).buffer);
+function library(t, { hz = () => 120, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fillers-')), ...options } = {}) {
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const made = [];
-  const fillers = new Fillers({ speech: {}, logger, texts: ['嗯', '啊', '好'], neutral: ['嗯', '啊'], async* synthesizer(text, { speaker }) {
-    made.push(speaker + text);
-    yield Buffer.concat([Buffer.alloc(48_000), Buffer.alloc(4_800, 0x20), Buffer.alloc(48_000)]);
-  } });
+  const fillers = new Fillers({ speech: {}, logger, dir, seeds: [['嗯', '平和'], ['啊', '平和'], ['好，没问题。', '轻快']],
+    neutral: [['嗯', '平和'], ['啊', '平和']], async* synthesizer(text, { speaker, tone }) {
+      if (tone) made.push(speaker + text);
+      yield hum(tone ? hz(text) : 120);
+    }, ...options });
+  return { fillers, made, dir };
+}
+
+test('openers are made once per voice, kept on disk, and a neutral one is not repeated in a row', async (t) => {
+  const { fillers, made, dir } = library(t);
   await fillers.load('a');
   await fillers.load('a');
   assert.equal(fillers.pick('b'), null, 'another voice has none yet');
-  await sleep(10);
-  assert.deepEqual(made, ['a嗯', 'a啊', 'a好', 'b嗯', 'b啊', 'b好']);
+  await sleep(150);
+  assert.deepEqual(made, ['a嗯', 'a啊', 'a好，没问题。', 'b嗯', 'b啊', 'b好，没问题。']);
   const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
-  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好'), 'only neutral ones without a name');
-  assert.deepEqual(['好', '好', '没有'].map((name) => fillers.pick('a', name)?.text), ['好', '好', undefined]);
+  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好，没问题。'), 'only neutral ones without words');
+  const again = library(t, { dir });
+  assert.equal(again.fillers.pick('a', '好没问题', '轻快').text, '好，没问题。');
+  assert.deepEqual(again.made, [], 'not made again after a restart');
+});
+
+test('a new opener is stood in for by a close one, and is there the next time', async (t) => {
+  const { fillers, made } = library(t);
+  await fillers.load('a');
+  assert.equal(fillers.pick('a', '好的，没问题。', '轻快').text, '好，没问题。');
+  assert.ok(['嗯', '啊'].includes(fillers.pick('a', '哎呀，记错了。', '抱歉').text), 'nothing close: a neutral one');
+  await sleep(150);
+  assert.deepEqual(made.slice(3), ['a好的，没问题。', 'a哎呀，记错了。']);
+  assert.equal(fillers.pick('a', '哎呀记错了', '抱歉').text, '哎呀，记错了。');
+  fillers.pick('a', '这一句实在是太长了不能算是开头的话', '平和');
+  fillers.pick('a', '哈', '没有这种语气');
+  await sleep(50);
+  assert.equal(made.length, 5, 'neither is an opener');
+});
+
+test('of several takes, the one closest to the pitch of the voice is kept', async (t) => {
+  assert.ok(Math.abs(pitch(hum(120)) - 120) < 3 && Math.abs(pitch(hum(220)) - 220) < 6);
+  assert.equal(pitch(Buffer.alloc(48_000)), 0);
+  const takes = [240, 125, 200];
+  const { fillers, made } = library(t, { seeds: [['嗯', '平和']], neutral: [['嗯', '平和']], hz: () => takes.shift() });
+  await fillers.load('a');
+  assert.equal(made.length, 2, 'the second is close enough');
+  assert.ok(Math.abs(pitch(fillers.pick('a').pcm) - 125) < 4);
+});
+
+test('a tone directs a 3.0 voice, in words or with a tag for a sound', async () => {
+  const bodies = [];
+  const fetchImpl = async (_, { body }) => { bodies.push(JSON.parse(body)); return new Response(''); };
+  const run = async (speaker, tone) => { for await (const _ of synthesize('好', { apiKey: 'k', speaker, tone, fetchImpl })); };
+  await run('a_v3_b', { instruction: '轻快', tag: 'chuckles' });
+  await run('a_v3_b', { instruction: '轻快' });
+  await run('a_v3_b');
+  for await (const _ of synthesize('好', { apiKey: 'k', speaker: 'a_v3_b', session: 's', fetchImpl }));
+  assert.equal(bodies.pop().session_id, 's');
+  assert.deepEqual(bodies.map((b) => [b.text, b.voice_settings?.instructions, b.enable_inline_tag]),
+    [['[chuckles]好', ['轻快'], true], ['好', ['轻快'], false], ['好', undefined, false]]);
 });
 
 test('a filler is as loud as a reply and ends in a pause', () => {
@@ -308,3 +376,34 @@ test('a 3.0 voice, the default, is synthesized through the 3.0 API', async () =>
   assert.match(urls[1], /text-to-speech\/multi_male_yangguangqingnian_v3_uranus_bigtts\/streaming$/);
   await assert.rejects(synthesize('好', { apiKey: 'k', fetchImpl }).next(), /bad voice/);
 });
+
+const OWNER = { id: 'ou_owner', user_type: 1, status: 2 };
+const GUEST = { id: 'ou_guest', user_type: 1, status: 2, is_external: true };
+const BOT = { id: 'ou_bot', user_type: 10, status: 2 };
+
+async function meeting(t) {
+  const world = { meetings: [{ meeting_id: 'm1' }], people: [OWNER, BOT], events: [], said: [], counts: 0 };
+  const lark = {
+    profile: 'p',
+    preflight: async () => ({ version: '1', owner: { id: 'ou_owner', target: { user_id: 'ou_owner' } } }),
+    async runJson(args) {
+      if (args.includes('+meeting-list-active')) return { data: { meetings: world.meetings } };
+      if (args.includes('get')) { world.counts += 1; await world.slow; return { data: { meeting: { participants: world.people } } }; }
+      return { data: { url: 'wss://meeting' } };
+    },
+  };
+  const client = new LarkMeetingClient({ agentName: 'Fern', dataDir: os.tmpdir(), meetingVoice: { apiKey: 'k', speaker: 'v', aliases: ['Burn'] } }, null, logger, {
+    lark,
+    createVoice: (options) => { Object.assign(world, options); return { hear() {}, setSpeakable() {}, close() {}, say: async (text) => world.said.push(text) }; },
+    createAudio: () => { const end = Promise.withResolvers(); return { connect: async () => {}, closed: end.promise, close: () => end.resolve({ reason: 'closed' }) }; },
+    createFillers: ({ speech }) => ({ load: async (speaker) => { world.prepared = [speech.apiKey, speaker]; } }),
+  });
+  world.client = client;
+  world.hear = async (text) => { world.onVoice(); await sleep(10); world.onText(text); return world.events.at(-1); };
+  world.send = (chat, text = '发了') => client.sendMessage({ chat_id: chat, content: { type: 'markdown', text } });
+  await client.preflight();
+  client.startSubscription((line) => world.events.push(JSON.parse(line)));
+  await sleep(20);
+  t.after(() => client.stop());
+  return world;
+}
