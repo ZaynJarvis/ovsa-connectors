@@ -5,7 +5,7 @@ import { LarkMeetingClient } from './src/meeting.mjs';
 
 const operations = ['message.send', 'message.reply'];
 const manifest = {
-  protocol_version: '0.2', name: 'larkmeet', version: '0.3.0', capabilities: ['events', 'actions'],
+  protocol_version: '0.1', name: 'larkmeet', version: '0.3.0', capabilities: ['events', 'actions'],
   // Interim messages would only talk over people.
   actions: Object.fromEntries(operations.map(name => [name, { content: ['markdown'], interim: false }])),
   queries: [], auth_schema: {}, config_schema: {},
@@ -20,7 +20,7 @@ const output = item => process.stdout.write(JSON.stringify(item) + '\n');
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let client;
 async function run({ type, protocol_version, operation, payload }) {
-  if (protocol_version !== '0.2' || type !== 'REQUEST') throw new Error();
+  if (protocol_version !== '0.1' || type !== 'REQUEST') throw new Error();
   switch (operation) {
     case 'spec': return { manifest };
     case 'check': {
@@ -41,7 +41,7 @@ async function run({ type, protocol_version, operation, payload }) {
   throw new Error();
 }
 async function respond(item) {
-  const result = { protocol_version: '0.2', type: 'RESULT', request_id: item.id };
+  const result = { protocol_version: '0.1', type: 'RESULT', request_id: item.id };
   try { output({ ...result, ok: true, result: await run(item) }); }
   catch (e) {
     const error = item.operation === 'check' ? 'Check Node 24, channel ENV and Feishu meeting permission'

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """External connector that answers in Feishu as the signed-in person, through LarkAgentX.
 
-connector.py STATE_DIR speaks connector protocol 0.2 on stdio (started by the daemon).
+connector.py STATE_DIR speaks connector protocol 0.1 on stdio (started by the daemon).
 """
 import asyncio
 import json
@@ -22,7 +22,7 @@ OUT, OUT_LOCK = sys.stdout, threading.Lock()
 
 def write(message):
     with OUT_LOCK:
-        OUT.write(json.dumps({"protocol_version": "0.2", **message}, ensure_ascii=False) + "\n")
+        OUT.write(json.dumps({"protocol_version": "0.1", **message}, ensure_ascii=False) + "\n")
         OUT.flush()
 
 
@@ -247,7 +247,7 @@ class Connector:
 
 
 MANIFEST = {
-    "protocol_version": "0.2", "name": NAME, "version": "larkagentx-97ad48e-topics.1", "capabilities": ["events", "actions"],
+    "protocol_version": "0.1", "name": NAME, "version": "larkagentx-97ad48e-topics.1", "capabilities": ["events", "actions"],
     "actions": {"message.reply": {"content": ["markdown"], "thread": True, "max_text_chars": MAX_CHARS}},
     "queries": ["chat.messages", "thread.messages"], "auth_schema": {}, "config_schema": {},
 }
@@ -261,7 +261,7 @@ def serve(state):
         operation, payload = request["operation"], request["payload"]
         try:
             result = {}
-            if request.get("protocol_version") != "0.2" or request.get("type") != "REQUEST":
+            if request.get("protocol_version") != "0.1" or request.get("type") != "REQUEST":
                 raise ValueError("unsupported protocol")
             if operation == "spec":
                 result = {"manifest": MANIFEST}

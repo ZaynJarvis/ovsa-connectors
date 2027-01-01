@@ -20,7 +20,7 @@ ovsa restart <实例>
 
 ## 运行
 
-SuperAgent 启动 `connector.py <状态目录>`。标准输入输出只传协议 0.2。声明 `message.reply`、`chat.messages`、`thread.messages`。话题读原帖及最多 49 条可见回复。重启保留登录态，清空能回复的会话范围，需要在目标话题再次点名。普通升级不重扫，不在启动时联网更新代码。
+SuperAgent 启动 `connector.py <状态目录>`。标准输入输出只传协议 0.1。声明 `message.reply`、`chat.messages`、`thread.messages`。话题读原帖及最多 49 条可见回复。重启保留登录态，清空能回复的会话范围，需要在目标话题再次点名。普通升级不重扫，不在启动时联网更新代码。
 
 ## 来源
 
