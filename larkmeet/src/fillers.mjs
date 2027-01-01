@@ -151,7 +151,8 @@ export class Fillers {
       });
       Object.assign(voice, { reference, clips: there });
     } catch (error) { if (error.code !== 'ENOENT') this.logger.warn('meeting_fillers_unreadable', { error }); }
-    if (!voice.clips.length) voice.wanted = this.seeds.map(([text, tone]) => ({ id: idOf(text, tone), text, tone }));
+    // The prompt tells the agent that these are ready.
+    voice.wanted = this.seeds.map(([text, tone]) => ({ id: idOf(text, tone), text, tone })).filter(({ id }) => !voice.clips.some((clip) => clip.id === id));
     return voice;
   }
 

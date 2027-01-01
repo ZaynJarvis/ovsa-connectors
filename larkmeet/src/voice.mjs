@@ -249,6 +249,7 @@ export class MeetingVoice {
   // None once they have said more than the reply answers: right after those
   // words it would sound like an answer to them, before any thought.
   filler(text, speaker, opener, turn) {
+    void this.fillers?.load?.(speaker); // a voice new to the meeting gets its openers, whether or not this reply has one
     if (this.partial || this.lines.length || this.messages !== turn.messages) return null;
     if (!this.fillers || bare(text).length < FILL_CHARS || Date.now() - this.lastVoice > FILL_WITHIN_MS) return null;
     return this.fillers.pick(speaker, opener?.text, opener?.tone);

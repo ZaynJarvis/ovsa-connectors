@@ -351,6 +351,20 @@ test('openers are made once per voice, kept on disk, and made again when the way
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).clips.length, 2, 'the one that came out wrong is gone');
 });
 
+test('a voice has its openers from its first reply on, and those missing are made', async (t) => {
+  const { fillers, made, dir } = library(t);
+  const { it } = voice(t, { fillers });
+  await it.say('换个声音说话', 2_000, 'b');
+  await sleep(150);
+  assert.deepEqual(made, ['b嗯', 'b啊', 'b好，没问题。'], 'though that reply had none');
+  const file = path.join(dir, 'b', 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...index, clips: index.clips.slice(1) }));
+  const again = library(t, { dir });
+  await again.fillers.load('b');
+  assert.deepEqual(again.made, ['b嗯']);
+});
+
 test('only the very opener asked for is said; a new one is there the next time', async (t) => {
   const { fillers, made } = library(t);
   await fillers.load('a');
