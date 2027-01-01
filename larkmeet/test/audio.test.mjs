@@ -9,16 +9,15 @@ import { spokenLength } from '../src/meeting.mjs';
 import { Fillers, shape } from '../src/fillers.mjs';
 import { decode, encode, MeetingAudio } from '../src/realtime.mjs';
 import { parseAsrFrame, synthesize } from '../src/speech.mjs';
-import { createJudge } from '../src/judge.mjs';
 import { MeetingVoice, overlap, speakable, splitAt, splitSentences } from '../src/voice.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false, judge } = {}) {
+function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false, isCalled } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
-    speech: { speaker: 'default' }, logger, fillers, judge,
+    speech: { speaker: 'default' }, logger, fillers, isCalled,
     play: (pcm) => { log.frames += 1; (log.pcm ??= []).push(pcm[0]); }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
     async* synthesizer(text, { speaker, onWords }) {
@@ -61,60 +60,38 @@ test('a reply is spoken in real time, stops when talked over, and the next messa
   assert.ok(log.frames >= 8 && log.frames <= 13, `${log.frames} frames in 0.4 s`);
   hear('final', '嗯');
   assert.equal(log.clears, 0, 'a listening noise does not interrupt');
-  hear('partial', '我插一个问题');
+  hear('partial', '等一下，我插一个问题');
   const { frames } = log;
-  hear('final', '我插一个问题');
+  hear('final', '等一下，我插一个问题');
   assert.equal(log.clears, 1);
   await sleep(700);
   assert.equal(log.frames, frames);
-  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
+  assert.deepEqual(log.sent, ['等一下，我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
 });
 
-test('with a judge, only words meant for the bot cut it off', async (t) => {
-  const asked = [];
-  const judge = async (heard) => { asked.push(heard); await sleep(100); return heard.text.includes('数据库'); };
-  const { it, log, hear } = voice(t, { seconds: 3, judge });
-  await it.say('服务都删掉了。', 2_000);
-  hear('partial', '中央新闻');
-  hear('partial', '中央新闻，中央新闻小');
-  hear('final', '中央新闻，中央新闻小组。');
-  await sleep(900);
-  assert.equal(log.clears, 0);
-  assert.deepEqual(log.sent, ['中央新闻，中央新闻小组。'], 'still a message, without a note');
-  assert.deepEqual(asked.map(({ text }) => text), ['中央新闻', '中央新闻，中央新闻小组。'], 'one question at a time, about the newest words');
-  hear('partial', '数据库里咋');
-  hear('final', '数据库里咋了');
-  assert.equal(log.clears, 0);
-  await sleep(150);
-  assert.equal(log.clears, 1);
-  assert.deepEqual([asked[2].saying, asked[2].recent], ['服务都删掉了。', ['中央新闻，中央新闻小组。']]);
-  await sleep(700);
-  assert.match(log.sent[1], /^数据库里咋了\n（你刚才的话/);
-});
-
-test('the message waits for a slow verdict; a failed one and a plain stop cut off', async (t) => {
-  const slow = voice(t, { seconds: 3, judge: () => sleep(900, true) });
-  await slow.it.say('服务都删掉了。', 2_000);
-  slow.hear('final', '先说数据库');
-  await sleep(800);
-  assert.deepEqual(slow.log.sent, []);
-  await sleep(1_100);
-  assert.match(slow.log.sent[0], /^先说数据库\n（你刚才的话/);
-  const broken = voice(t, { seconds: 3, judge: async () => { throw new Error('down'); } });
-  await broken.it.say('服务都删掉了。', 2_000);
-  broken.hear('partial', '先说数据库');
-  await sleep(20);
-  assert.equal(broken.log.clears, 1);
-  const stop = voice(t, { seconds: 3, judge: async () => false });
-  await stop.it.say('服务都删掉了。', 2_000);
-  stop.hear('partial', '停');
-  assert.equal(stop.log.clears, 0);
-  stop.hear('final', '停。');
-  assert.equal(stop.log.clears, 1);
+test('only a word to stop or the name cuts a reply off; other words are a message', async (t) => {
+  const isCalled = (text) => text.includes('Nova');
+  for (const noise of ['多一个职业，多一个选择。', '去以后，他的地址控制。', '一点金吧。', '嗯，谢谢啊。', '中央新闻，中央新闻小组。', '那俩都合了吧？']) {
+    const { it, log, hear } = voice(t, { seconds: 2, isCalled });
+    await it.say('服务都删掉了。', 2_000);
+    hear('partial', noise.slice(0, 4));
+    hear('final', noise);
+    await sleep(650);
+    const { frames } = log;
+    await sleep(200);
+    assert.ok(log.frames > frames, 'still speaking');
+    assert.deepEqual([log.sent, log.clears], [[noise], 0]);
+  }
+  for (const [kind, text, clears] of [['partial', '停', 0], ['final', '停车场在哪', 0], ['final', '停。', 1], ['partial', '你先停一下', 1], ['final', '好了。', 1], ['final', '好了没有啊', 0], ['partial', 'Nova，数据库', 1]]) {
+    const { it, log, hear } = voice(t, { seconds: 2, isCalled });
+    await it.say('服务都删掉了。', 2_000);
+    hear(kind, text);
+    assert.equal(log.clears, clears, text);
+  }
 });
 
 test('noise during the filler does not hold the reply back', async (t) => {
-  const { it, log, hear } = voice(t, { fillers: FILLER, slow: 300, judge: async () => false });
+  const { it, log, hear } = voice(t, { fillers: FILLER, slow: 300 });
   hear('final', '现在几点了');
   await sleep(650);
   const said = it.say('现在下午一点半', 2_000);
@@ -124,21 +101,6 @@ test('noise during the filler does not hold the reply back', async (t) => {
   await sleep(250);
   assert.ok(log.pcm.includes(0));
   assert.equal(log.clears, 0);
-});
-
-test('the judge asks for yes or no, and anything else is an error', async () => {
-  let request;
-  const judge = (content, status = 200) => createJudge({ apiKey: 'ark', name: 'Nova', fetchImpl: async (url, init) => {
-    request = { url, ...init, body: JSON.parse(init.body) };
-    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status });
-  } })({ text: '数据库咋了', saying: '删掉了', recent: [] });
-  assert.equal(await judge('是'), true);
-  assert.equal(request.headers.authorization, 'Bearer ark');
-  assert.equal(request.body.thinking.type, 'disabled');
-  assert.match(request.body.messages[1].content, /删掉了[\s\S]*数据库咋了/);
-  assert.equal(await judge('否。'), false);
-  await assert.rejects(judge(''));
-  await assert.rejects(judge('是', 500));
 });
 
 test('where speech broke off comes from the word times, across sentences', async (t) => {
@@ -171,9 +133,9 @@ test('an interruption after the last word is not reported', async (t) => {
   const { it, log, hear } = voice(t, { seconds: 1, timed });
   await it.say('发好了', 2_000);
   await sleep(300);
-  hear('final', '那下一个问题');
+  hear('final', '停一下，下一个问题');
   await sleep(700);
-  assert.deepEqual([log.sent, log.clears], [['那下一个问题'], 1]);
+  assert.deepEqual([log.sent, log.clears], [['停一下，下一个问题'], 1]);
 });
 
 test('a sentence splits at a time by its words as read out', () => {
@@ -233,10 +195,10 @@ test('cut off during the filler, the reply counts as not said; without a reply i
   await sleep(650);
   const said = it.say('现在下午一点半', 3_000);
   await sleep(150);
-  hear('final', '算了先说别的');
+  hear('final', '别说了，先说别的');
   await said;
   await sleep(700);
-  assert.match(log.sent.at(-1), /^算了先说别的\n（.*当作完全没说：“现在下午一点半”）$/);
+  assert.match(log.sent.at(-1), /^别说了，先说别的\n（.*当作完全没说：“现在下午一点半”）$/);
   assert.equal(log.clears, 1);
   const broken = voice(t, { fillers: FILLER, fails: true });
   broken.hear('final', '现在几点了');

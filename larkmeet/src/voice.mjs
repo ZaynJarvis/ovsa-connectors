@@ -15,16 +15,14 @@ const FRAME_BYTES = FRAME_MS * 48;
 const LATE_MS = 200;
 const ECHO_TAIL_MS = 3_000;
 const ECHO_RATIO = 0.75;
-const BARGE_CHARS = 4; // "嗯" and "对" are listening noises
+const NOISE_CHARS = 4; // "嗯" and "对" are listening noises
 const CHARS_PER_SECOND = 5; // until the word times are there
 const FILL_WITHIN_MS = 15_000; // later than this, nobody is waiting for the reply
 const FILL_CHARS = 5; // a reply shorter than this goes without a filler
 const HEARD_MS = 3_000; // cut off sooner than this, a reply counts as not said at all
-const RECENT = 3; // lines before this one, for the judge
-const STOP = /^(停|别说了|不用说了|打住|等一下|等等|好了|stop)/i;
-
-// Nothing but a request to stop needs no judge. A partial "停" may become "停车".
-const JUST_STOP = /^(停一下|停下|停停|别说了|不用说了|打住|等一下|等等|stop)$/;
+// Alone, or opening what they say instead. A lone "停" may still become "停车".
+const STOP = /^(你?先?(停一下|停下|停停|别说了|不用说了|打住|等一下|等等)|stop\b)/i;
+const STOP_ALONE = /^(停|好了|行了)$/;
 
 export const notSent = (message) => Object.assign(new Error(`Not said: ${message}`), { code: 'not_sent' });
 const bare = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
@@ -115,15 +113,14 @@ async function* frames(pieces) {
 
 export class MeetingVoice {
   // play(pcm) and clear() reach the meeting; onText(text) gets each message
-  // people said, onVoice() the first sound of one. judge({ text, saying, recent })
-  // tells whether words heard while we speak are meant for us; without it all are.
-  constructor({ speech, play, clear, onText, onVoice = () => {}, logger, fillers = null, judge = null,
+  // people said, onVoice() the first sound of one. isCalled(text) tells whether
+  // the bot's name is in it.
+  constructor({ speech, play, clear, onText, onVoice = () => {}, isCalled = () => false, logger, fillers = null,
     recognizer = (options) => new Recognizer(options), synthesizer = synthesize }) {
-    Object.assign(this, { speech, play, clear, onText, onVoice, logger, synthesizer, fillers, judge });
+    Object.assign(this, { speech, play, clear, onText, onVoice, isCalled, logger, synthesizer, fillers });
     this.recognizer = recognizer({ ...speech, logger, onText: (kind, text) => this.onSpeech(kind, text) });
     this.odd = Buffer.alloc(0);
     this.lines = [];
-    this.recent = [];
     this.messages = 0; // handed to the agent so far
     this.partial = false; // somebody is in mid-sentence
     this.lastVoice = -Infinity;
@@ -169,54 +166,26 @@ export class MeetingVoice {
   onSpeech(kind, text) {
     if (!text || this.isEcho(text)) return;
     this.lastVoice = Date.now();
-    const barging = bare(text).length >= BARGE_CHARS || STOP.test(text);
+    // Only a word to stop or our name cuts us off: a television and people
+    // talking to each other are recognized as words too. The rest is a message,
+    // answered once we have finished.
+    const stop = STOP.test(text) || this.isCalled(text) || (kind === 'final' && STOP_ALONE.test(bare(text)));
     if (kind === 'partial') {
       if (!this.partial) this.onVoice();
       this.partial = true;
-      if (barging) this.barge(kind, text);
+      if (stop) this.interrupt();
     } else {
       this.partial = false;
-      if (this.talking && !barging) return;
-      this.barge(kind, text);
+      if (this.talking && !stop && bare(text).length < NOISE_CHARS) return;
+      if (stop) this.interrupt();
       this.lines.push(text);
-      this.recent = [...this.recent, text].slice(-RECENT);
     }
     if (this.lines.length) this.assemble();
-  }
-
-  barge(kind, text) {
-    if (!this.talking) return;
-    const words = bare(text);
-    if (!this.judge || JUST_STOP.test(words) || (kind === 'final' && words === '停')) this.interrupt();
-    else void this.weigh(text);
-  }
-
-  // Goes on speaking until the words are known to be meant for us. One question
-  // at a time, always about the newest words. No answer counts as yes: better to
-  // stop for nothing than to talk over somebody.
-  async weigh(text) {
-    this.unweighed = text;
-    if (this.weighing) return;
-    this.weighing = true;
-    while (this.unweighed && this.talking) {
-      const turn = this.speaking;
-      const heard = this.unweighed;
-      this.unweighed = '';
-      let meant = true;
-      try {
-        meant = await this.judge({ text: heard, saying: turn.sentences.join(''), recent: this.recent.filter((line) => line !== heard) });
-      } catch (error) { this.logger.warn('meeting_barge_in_unjudged', { error }); }
-      if (meant && this.speaking === turn) this.interrupt();
-    }
-    this.unweighed = '';
-    this.weighing = false;
   }
 
   assemble() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      // The message says where we were cut off, so it waits for the verdict.
-      if (this.weighing) return this.assemble();
       const text = [...this.lines, ...(this.cut ? [this.cut] : [])].join('\n');
       this.lines = [];
       this.cut = '';
@@ -324,8 +293,8 @@ export class MeetingVoice {
         for await (const frame of frames(pieces)) {
           if (!begun) {
             // Somebody may have started to talk while this was synthesized. After
-            // a filler the judge decides that; noise must not leave it hanging.
-            if (!(filler && this.judge) && !await this.gap(turn)) return;
+            // a filler we are already speaking, and go on.
+            if (!filler && !await this.gap(turn)) return;
             if (signal.aborted) return started();
             begun = true;
             if (!filler) this.said = [];
