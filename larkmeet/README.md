@@ -23,6 +23,8 @@ OV_SUPERAGENT_VOLC_SPEECH_API_KEY=
 
 `prompt.md` 只含传输说明。`SOUL.example.md` 是可选建议，不会自动启用，也不会修改现有 SOUL。发言范围、时机和简短程度由实例决定。跨渠道通知仍走原有主渠道。
 
+播报时只有“停”“等一下”“别说了”这类话或叫它的名字（含别名）才会打断。别的人声先作为消息送达，并注明是播报时听到的，播报继续。模型判断是在对它说并作出回答时，立即截断正在播的内容，改说新回答。模型不回答就接着播完。
+
 ## 验证和来源
 
 `node --test` 离线验证音频、ASR/TTS、插话、主动发言、参会者变化和多会议。实际应用授权、实时入会、计费及可听效果仍需授权会议验收。参考 [飞书会议集成指南](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/vc-v1) 与 [活跃会议查询](https://github.com/larksuite/cli/blob/main/shortcuts/vc/vc_meeting_list_active.go)。

@@ -13,11 +13,11 @@ import { MeetingVoice, overlap, speakable, splitAt, splitSentences } from '../sr
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false } = {}) {
+function voice(t, { seconds = 0.2, timed, fillers, slow = 0, fails = false, isCalled } = {}) {
   const log = { sent: [], frames: 0, clears: 0, said: [], speakers: [], fed: [] };
   let hear;
   const it = new MeetingVoice({
-    speech: { speaker: 'default' }, logger, fillers,
+    speech: { speaker: 'default' }, logger, fillers, isCalled,
     play: (pcm) => { log.frames += 1; (log.pcm ??= []).push(pcm[0]); }, clear: () => { log.clears += 1; }, onText: (text) => log.sent.push(text),
     recognizer: ({ onText }) => { hear = onText; return { feed: (pcm) => log.fed.push(pcm), close() {} }; },
     async* synthesizer(text, { speaker, onWords }) {
@@ -60,13 +60,68 @@ test('a reply is spoken in real time, stops when talked over, and the next messa
   assert.ok(log.frames >= 8 && log.frames <= 13, `${log.frames} frames in 0.4 s`);
   hear('final', '嗯');
   assert.equal(log.clears, 0, 'a listening noise does not interrupt');
-  hear('partial', '我插一个问题');
+  hear('partial', '等一下，我插一个问题');
   const { frames } = log;
-  hear('final', '我插一个问题');
+  hear('final', '等一下，我插一个问题');
   assert.equal(log.clears, 1);
   await sleep(700);
   assert.equal(log.frames, frames);
-  assert.deepEqual(log.sent, ['我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
+  assert.deepEqual(log.sent, ['等一下，我插一个问题\n（你刚才的话刚开口就被打断了，当作完全没说：“发好了。还有一件事。最后一句”）']);
+});
+
+test('only a word to stop or the name cuts a reply off at once; other words go to the agent', async (t) => {
+  const isCalled = (text) => text.includes('Nova');
+  for (const noise of ['多一个职业，多一个选择。', '去以后，他的地址控制。', '一点金吧。', '嗯，谢谢啊。', '中央新闻，中央新闻小组。', '那俩都合了吧？']) {
+    const { it, log, hear } = voice(t, { seconds: 2, isCalled });
+    await it.say('服务都删掉了。', 2_000);
+    hear('partial', noise.slice(0, 4));
+    hear('final', noise);
+    await sleep(650);
+    const { frames } = log;
+    await sleep(200);
+    assert.ok(log.frames > frames, 'still speaking');
+    assert.deepEqual([log.sent, log.clears], [[`${noise}\n（这是你说话时听到的，你还在说：“服务都删掉了。”）`], 0]);
+  }
+  for (const [kind, text, clears] of [['partial', '停', 0], ['final', '停车场在哪', 0], ['final', '停。', 1], ['partial', '你先停一下', 1], ['final', '好了。', 1], ['final', '好了没有啊', 0], ['partial', 'Nova，数据库', 1]]) {
+    const { it, log, hear } = voice(t, { seconds: 2, isCalled });
+    await it.say('服务都删掉了。', 2_000);
+    hear(kind, text);
+    assert.equal(log.clears, clears, text);
+  }
+});
+
+test('the agent answering words heard while it speaks cuts that speech off', async (t) => {
+  const { it, log, hear } = voice(t, { seconds: 2 });
+  await it.say('服务都删掉了。', 2_000);
+  hear('final', '那俩都合了吧？');
+  await sleep(700);
+  assert.equal(log.clears, 0, 'until it answers');
+  await it.say('都合了', 2_000);
+  assert.equal(log.clears, 1);
+  assert.deepEqual(it.said, ['都合了']);
+  hear('final', '等一下');
+  await sleep(700);
+  assert.match(log.sent[1], /^等一下\n（你刚才的话.*都合了/);
+});
+
+test('a result that answers nobody waits for the speech before it', async (t) => {
+  const { it, log } = voice(t, { seconds: 0.6 });
+  await it.say('服务都删掉了。', 2_000);
+  await it.say('部署也好了', 3_000);
+  assert.deepEqual([log.clears, log.frames >= 15], [0, true]);
+});
+
+test('noise during the filler does not hold the reply back', async (t) => {
+  const { it, log, hear } = voice(t, { fillers: FILLER, slow: 300 });
+  hear('final', '现在几点了');
+  await sleep(650);
+  const said = it.say('现在下午一点半', 2_000);
+  await sleep(100);
+  hear('partial', '中央新闻小组');
+  await said;
+  await sleep(250);
+  assert.ok(log.pcm.includes(0));
+  assert.equal(log.clears, 0);
 });
 
 test('where speech broke off comes from the word times, across sentences', async (t) => {
@@ -99,9 +154,9 @@ test('an interruption after the last word is not reported', async (t) => {
   const { it, log, hear } = voice(t, { seconds: 1, timed });
   await it.say('发好了', 2_000);
   await sleep(300);
-  hear('final', '那下一个问题');
+  hear('final', '停一下，下一个问题');
   await sleep(700);
-  assert.deepEqual([log.sent, log.clears], [['那下一个问题'], 1]);
+  assert.deepEqual([log.sent, log.clears], [['停一下，下一个问题'], 1]);
 });
 
 test('a sentence splits at a time by its words as read out', () => {
@@ -161,10 +216,10 @@ test('cut off during the filler, the reply counts as not said; without a reply i
   await sleep(650);
   const said = it.say('现在下午一点半', 3_000);
   await sleep(150);
-  hear('final', '算了先说别的');
+  hear('final', '别说了，先说别的');
   await said;
   await sleep(700);
-  assert.match(log.sent.at(-1), /^算了先说别的\n（.*当作完全没说：“现在下午一点半”）$/);
+  assert.match(log.sent.at(-1), /^别说了，先说别的\n（.*当作完全没说：“现在下午一点半”）$/);
   assert.equal(log.clears, 1);
   const broken = voice(t, { fillers: FILLER, fails: true });
   broken.hear('final', '现在几点了');
