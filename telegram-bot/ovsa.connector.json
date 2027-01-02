@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "telegram-bot",
+  "runtime": "node",
+  "entry": "connector.mjs",
+  "login": "login.mjs",
+  "prompt": "prompt.md",
+  "notice": "Telegram 官方机器人接口。任何人都能私聊这个机器人或把它拉进群，收到的消息都会交给 agent 处理。同一个机器人不能同时用在内置的 telegram 渠道里。",
+  "env": {
+    "TELEGRAM_BOT_TOKEN": {
+      "label": "@BotFather 给的机器人 token",
+      "required": true,
+      "secret": true
+    },
+    "HTTPS_PROXY": {
+      "label": "代理地址，直连 Telegram 不通时填"
+    }
+  }
+}
