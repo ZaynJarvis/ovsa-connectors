@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "msteams",
+  "runtime": "node",
+  "entry": "connector.mjs",
+  "login": "login.mjs",
+  "prompt": "prompt.md",
+  "notice": "Microsoft Teams 官方机器人接口，需要先在自己的 Microsoft 365 租户里注册一个应用。装了这个应用的人都能私聊它，它所在的群和频道里发的消息也都会交给 agent 处理。",
+  "env": {
+    "MSTEAMS_CLIENT_ID": {
+      "label": "应用的 Client ID",
+      "required": true
+    },
+    "MSTEAMS_CLIENT_SECRET": {
+      "label": "应用的 Client secret",
+      "required": true,
+      "secret": true
+    },
+    "MSTEAMS_TENANT_ID": {
+      "label": "租户的 Tenant ID",
+      "required": true
+    },
+    "MSTEAMS_PORT": {
+      "label": "用公网 HTTPS 接收消息时的本机端口，默认用 Socket Mode，不填"
+    },
+    "MSTEAMS_CERTIFICATE": {
+      "label": "收发文件用的证书，PEM 文件的绝对路径"
+    },
+    "HTTPS_PROXY": {
+      "label": "代理地址，直连 Microsoft 不通时填"
+    }
+  }
+}
