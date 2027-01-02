@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "whatsapp",
+  "runtime": "node",
+  "entry": "connector.mjs",
+  "install": "install.mjs",
+  "login": "login.mjs",
+  "prompt": "prompt.md",
+  "notice": "非官方 WhatsApp 关联设备（Baileys），不收费，但 WhatsApp 可能限制或封禁账号，请用单独的号码。扫码后能读写这个账号的全部聊天，任何人私聊它或在群里发言都会交给 agent 处理。安装会从 npm 下载固定版本的依赖。",
+  "env": {
+    "WHATSAPP_OWNER_PHONE": {
+      "label": "你自己的 WhatsApp 号码，带国家码，如 +8613800000000",
+      "required": true
+    },
+    "HTTPS_PROXY": {
+      "label": "代理地址，直连 WhatsApp 不通时填"
+    }
+  }
+}
